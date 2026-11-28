@@ -90,6 +90,8 @@
   let cloudEpoch = 0;
   let cloudBusy = false;
   let pendingCloudCreation = null;
+  let cloudSavePhase = "";
+  let cloudSaveError;
   const cloudBindingKey = "soto-cloud-binding-v1";
   let storedCloudBinding = null;
   let bindingWrite = 0;
@@ -114,7 +116,7 @@
   }
 
   function save() {
-    renderCloudCurrent();
+    observeCloud();
     if (preserveInvalid || houseCopy?.readOnly) return;
     if (!projectRestore.issue) {
       try {
@@ -316,16 +318,17 @@
         storedCloudBinding = null;
       }
     } catch { /* An unavailable browser store cannot confirm an association. */ }
-    renderCloudCurrent();
+    cloudAutosave.reset();
   }
 
   async function rememberCloudBinding() {
     if (!cloudBinding || projects.active(library) || houseCopy?.readOnly || preserveInvalid) return;
     const write = ++bindingWrite;
     const rawDraft = JSON.stringify(model.validate(state));
+    const draftName = $("cloud-name").value;
     try {
       if (storage.getItem(model.key) !== rawDraft) return;
-      const encoded = await cloudApi.encodeBinding(cloudBinding, rawDraft);
+      const encoded = await cloudApi.encodeBinding(cloudBinding, rawDraft, draftName);
       if (bindingWrite !== write || storage.getItem(model.key) !== rawDraft || storage.getItem(cloudBindingKey) !== storedCloudBinding) return;
       storage.setItem(cloudBindingKey, encoded);
       storedCloudBinding = encoded;
@@ -343,15 +346,28 @@
       const resumed = await cloudApi.decodeBinding(storedCloudBinding, rawDraft, model.validate);
       if (!resumed || started !== cloudEpoch || state !== draft) return;
       cloudBinding = resumed;
-      $("cloud-name").value = resumed.name;
-      renderCloudCurrent();
+      $("cloud-name").value = resumed.draftName ?? resumed.name;
+      observeCloud();
     } catch { /* Keep the loaded draft separate from named online projects. */ }
   }
 
   function renderCloudCurrent() {
-    const dirty = cloudBinding && cloudApi.dirty(cloudBinding, model.validate(state), $("cloud-name").value);
+    const labels = {
+      saved: "Guardado online",
+      saving: "Guardando online…",
+      pending: "Guardado online pendiente",
+      offline: "Sin conexión. Guardado online pendiente.",
+      conflict: "Conflicto online. Guardá una copia o volvé a abrir el proyecto.",
+      invalid: cloudSaveError?.message ?? "Revisá el proyecto antes de guardarlo online.",
+    };
     $("cloud-current").textContent = cloudBinding ?
-      `${cloudBinding.name} · ${dirty ? "Cambios sin guardar online" : "Guardado online"}` : "Sin proyecto online abierto";
+      `${cloudBinding.name} · ${labels[cloudSavePhase] ?? labels.saved}` :
+      "Guardá el proyecto online una vez para activar el autoguardado.";
+  }
+
+  function observeCloud() {
+    if (cloudBinding) cloudAutosave.observe(cloudBinding, model.validate(state), $("cloud-name").value);
+    else renderCloudCurrent();
   }
 
   function renderCloud(selectId) {
@@ -386,20 +402,21 @@
     }
   }
 
-  async function cloudAction(run) {
+  async function cloudAction(run, quietly = false) {
     if (cloudBusy) return;
     cloudBusy = true;
     cloudActions();
-    status("cloud-status", "Conectando con la biblioteca online…");
+    if (!quietly) status("cloud-status", "Conectando con la biblioteca online…");
     try {
-      await run();
+      return await run();
     } catch (error) {
+      if (quietly) throw error;
       const extra = error.latest ? " Tu diseño sigue abierto. Podés guardar una copia o abrir la versión de la biblioteca." : "";
       status("cloud-status", error.message + extra, true);
     } finally {
       cloudBusy = false;
       cloudActions();
-      renderCloudCurrent();
+      cloudAutosave.wake();
     }
   }
 
@@ -414,28 +431,55 @@
     if (local) persistDevice(projects.saveProject(library, state, local.name), state);
   }
 
-  async function saveCloud(copy) {
+  function acceptCloudSave(project, input) {
+    cloudBinding = cloudApi.bind(project);
+    if ($("cloud-name").value === input) $("cloud-name").value = project.name;
+    void rememberCloudBinding();
+    observeCloud();
+  }
+
+  const cloudAutosave = cloudApi.autosave({
+    available: () => !cloudBusy,
+    write: ({ binding, draft, name }) => cloudAction(() => {
+      let cleanName;
+      try { cleanName = projects.cleanName(name); } catch (error) {
+        error.status = 400;
+        throw error;
+      }
+      return cloud.save(binding.id, { name: cleanName, data: draft, revision: binding.revision });
+    }, true),
+    accept: (project, target) => {
+      acceptCloudSave(project, target.name);
+      const { data, ...summary } = project;
+      cloudProjects = [summary, ...cloudProjects.filter(item => item.id !== summary.id)];
+      renderCloud();
+    },
+    changed: (phase, error) => {
+      cloudSavePhase = phase;
+      cloudSaveError = error;
+      if (phase === "conflict" && cloudBinding && !cloudBinding.conflict) {
+        cloudBinding = { ...cloudBinding, conflict: true };
+        void rememberCloudBinding();
+      }
+      renderCloudCurrent();
+    },
+  });
+
+  async function createCloud() {
     const input = $("cloud-name").value;
     const name = projects.cleanName(input);
     const draft = model.validate(state);
     const started = cloudEpoch;
-    const binding = copy ? null : cloudBinding;
     archiveNamedDraft();
-    let project;
-    if (binding) {
-      project = await cloud.save(binding.id, { name, data: draft, revision: binding.revision });
-    } else {
-      const signature = JSON.stringify({ name, data: draft });
-      if (pendingCloudCreation?.signature !== signature) pendingCloudCreation = { signature, id: crypto.randomUUID() };
-      project = await cloud.create({ name, data: draft, idempotencyKey: pendingCloudCreation.id });
-      if (started === cloudEpoch) pendingCloudCreation = null;
-    }
+    const signature = JSON.stringify({ name, data: draft });
+    if (pendingCloudCreation?.signature !== signature) pendingCloudCreation = { signature, id: crypto.randomUUID() };
+    const project = await cloud.create({ name, data: draft, idempotencyKey: pendingCloudCreation.id });
+    if (started === cloudEpoch) pendingCloudCreation = null;
     if (started === cloudEpoch) {
       try {
         if (projects.active(library)) persistDevice(projects.switchProject(library, state, { kind: "new" }).library, state);
-        cloudBinding = cloudApi.bind(project);
-        void rememberCloudBinding();
-        if ($("cloud-name").value === input) $("cloud-name").value = project.name;
+        cloudAutosave.reset();
+        acceptCloudSave(project, input);
         houseInMemory = false;
         renderProjects({ updateName: false });
       } catch {
@@ -444,7 +488,7 @@
         return;
       }
     }
-    status("cloud-status", `Proyecto guardado online · ${project.name}`);
+    status("cloud-status", "");
     await refreshAfterWrite(project.id);
   }
 
@@ -452,9 +496,13 @@
     const id = $("cloud-list").value;
     if (!id) return;
     const before = state;
+    const input = $("cloud-name").value;
     const started = cloudEpoch;
     const project = await cloud.open(id);
-    if (started !== cloudEpoch || state !== before) throw new Error("El diseño cambió mientras se abría el proyecto. Volvé a elegir Abrir online.");
+    if (started !== cloudEpoch) return;
+    if (state !== before || $("cloud-name").value !== input) {
+      throw new Error("El diseño cambió mientras se abría el proyecto. Volvé a elegir Abrir online.");
+    }
     const draft = model.validate(project.data);
     const currentWasSaved = cloudBinding && !cloudApi.dirty(cloudBinding, model.validate(state), $("cloud-name").value);
     const archived = projects.active(library) || !currentWasSaved ?
@@ -464,8 +512,9 @@
     houseInMemory = false;
     applyProjectDraft(draft);
     cloudBinding = cloudApi.bind(project);
-    void rememberCloudBinding();
     $("cloud-name").value = project.name;
+    void rememberCloudBinding();
+    observeCloud();
     renderProjects();
     renderCloud(id);
     status("cloud-status", `Proyecto abierto · ${project.name}`);
@@ -489,10 +538,18 @@
 
   $("cloud-form").addEventListener("submit", event => {
     event.preventDefault();
-    void cloudAction(() => saveCloud(false));
+    if (cloudBinding) void cloudAutosave.flush(true);
+    else void cloudAction(createCloud);
   });
-  $("cloud-copy").addEventListener("click", () => void cloudAction(() => saveCloud(true)));
-  $("cloud-name").addEventListener("input", renderCloudCurrent);
+  $("cloud-copy").addEventListener("click", () => void cloudAction(createCloud));
+  $("cloud-name").addEventListener("input", () => {
+    observeCloud();
+    if (cloudBinding) void rememberCloudBinding();
+  });
+  window.addEventListener("online", cloudAutosave.online);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) void cloudAutosave.flush();
+  });
   $("cloud-list").addEventListener("change", cloudActions);
   $("cloud-open").addEventListener("click", () => void cloudAction(openCloud));
   $("cloud-refresh").addEventListener("click", () => void cloudAction(async () => {
