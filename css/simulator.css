@@ -230,7 +230,7 @@
 }
 .sim-mobile-dock {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: .25rem;
   padding: .28rem max(.4rem, env(safe-area-inset-right))
     calc(.28rem + env(safe-area-inset-bottom)) max(.4rem, env(safe-area-inset-left));
@@ -314,7 +314,6 @@
 .sim-inline-header > :not(.sim-inline-close) { min-width: 0; flex: 1; }
 .sim-inline-close { flex: none; width: 44px; height: 44px; padding: 0; font-size: 1.5rem !important; }
 .sim-tool-rail,
-.sim-view-tools :is(.sim-layers, .sim-camera),
 .compact-ui #plan-selection .sim-plan-actions,
 .sim-build-tools .sim-actions {
   display: flex;
@@ -327,34 +326,19 @@
   touch-action: pan-x pan-y;
 }
 .sim-tool-rail .sim-button,
-.sim-view-tools .sim-button,
 .compact-ui #plan-selection .sim-button,
 .sim-build-tools .sim-actions .sim-button {
   flex: none;
   white-space: nowrap;
 }
 .sim-build-tools .sim-button, .compact-ui #plan-selection .sim-button { font-size: .875rem; }
-.sim-view-tools :is(.sim-layers, .sim-camera) { justify-content: flex-start; width: 100%; margin: 0; }
-.sim-view-tools #scene-areas { background: transparent; }
 .compact-ui .sim-header .sim-view-tools {
   grid-column: 1 / -1;
-  position: static;
-  display: flex;
-  align-items: center;
-  gap: .25rem;
   min-width: 0;
-  max-height: none;
-  overflow-x: auto;
-  overflow-y: hidden;
-  flex-wrap: nowrap;
-  padding: .25rem;
-  border-radius: .35rem;
-  scrollbar-width: thin;
 }
-.compact-ui .sim-view-tools :is(.sim-inline-header, #mobile-view-layers, .sim-layers, .sim-camera) { display: contents; }
-.compact-ui .sim-view-tools .sim-button { font-size: .875rem; }
-.compact-ui .sim-view-tools .sim-inline-close { position: sticky; left: 0; z-index: 1; background: var(--panel); }
-.compact-ui .sim-view-tools #scene-areas { flex: none; margin: 0 .35rem; white-space: nowrap; }
+.compact-ui .sim-view-tools .sim-layers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .25rem; margin: 0; }
+.compact-ui .sim-view-tools .sim-button { min-width: 0; padding: .35rem .2rem; font-size: .875rem; white-space: normal; line-height: 1.2; }
+.compact-ui #orbit-controls, .compact-ui #scene-areas { display: none; }
 .sim-build-tools .sim-button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .sim-build-tools .sim-button:focus-visible, .compact-ui #plan-selection .sim-button:focus-visible { outline-offset: -2px; }
 .sim-build-tools #add-object, .sim-build-tools #free-title, .sim-build-tools #free-mode > .sim-eyebrow,
@@ -457,8 +441,8 @@
   user-select: none;
   cursor: grab;
 }
-#walk-stick { left: max(.5rem, calc(12.5% - 48px), env(safe-area-inset-left)); }
-#look-stick { right: max(.5rem, calc(12.5% - 48px), env(safe-area-inset-right)); }
+#walk-stick { left: max(.5rem, calc(16.6667% - 48px), env(safe-area-inset-left)); }
+#look-stick { right: max(.5rem, calc(16.6667% - 48px), env(safe-area-inset-right)); }
 .sim-walk-stick span {
   width: 36px;
   height: 36px;
@@ -473,7 +457,7 @@
 .compact-ui .sim-view:not(.is-walking, .is-drawing, .has-build-tools) .sim-orbit-pad {
   position: absolute;
   z-index: 1;
-  right: max(.45rem, calc(12.5% - 69px), env(safe-area-inset-right));
+  right: max(.45rem, calc(16.6667% - 69px), env(safe-area-inset-right));
   bottom: .65rem;
   display: grid;
   grid-template-areas: ". up ." "left . right" ". down .";

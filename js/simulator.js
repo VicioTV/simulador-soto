@@ -632,7 +632,8 @@
     $("draw-tools").hidden = !canDraw;
     for (const button of buildCategories) button.disabled = button.dataset.buildCategory !== "modules" && !canDraw;
     $("select-plan").disabled = !canDraw;
-    $("view-layers").hidden = !free || !scene?.available() || Boolean(drawing);
+    $("view-layers").hidden = !compactMedia.matches && (!free || !scene?.available() || Boolean(drawing));
+    for (const id of ["toggle-interiors", "toggle-walls", "toggle-roof"]) $(id).disabled = !free || !scene?.available() || Boolean(drawing);
     const interiors = state.view.wallsHidden && state.view.roofHidden;
     $("toggle-interiors").setAttribute("aria-pressed", String(interiors));
     $("toggle-interiors").textContent = interiors ? "Mostrar exterior" : "Ver interiores";
@@ -1245,8 +1246,7 @@
       closeMobileSheet();
       return;
     }
-    if (!mobileView.hidden) closeMobileView($("mobile-view"));
-    else if (!mobileBuild.hidden) {
+    if (!mobileBuild.hidden) {
       if (pendingSlot !== null) cancelPlacement();
       closeMobileBuild($("mobile-build"));
     } else if (pendingSlot !== null) cancelPlacement();
@@ -1256,7 +1256,6 @@
   $("walk-toggle").addEventListener("click", () => {
     if (!scene) return;
     closeMobileBuild();
-    closeMobileView();
     if (scene.endWalk()) return;
     cancelWallDrawing();
 
@@ -1297,7 +1296,6 @@
 
   function showMobileBuild(category = pendingSlot !== null ? "modules" : "") {
     if (!compactMedia.matches) return;
-    closeMobileView();
     scene?.endWalk();
     scene?.stopMoving();
     buildCategory = category;
@@ -1317,26 +1315,6 @@
     focus?.focus({ preventScroll: true });
   }
 
-  function showMobileView() {
-    if (!compactMedia.matches) return;
-    closeMobileBuild();
-    cancelWallDrawing();
-    scene?.endWalk();
-    scene?.stopMoving();
-    mobileView.hidden = false;
-    mobileView.scrollLeft = 0;
-    canvas.parentElement.classList.add("has-view-tools");
-    $("mobile-view").setAttribute("aria-expanded", "true");
-  }
-
-  function closeMobileView(focus) {
-    if (mobileView.hidden) return;
-    mobileView.hidden = true;
-    canvas.parentElement.classList.remove("has-view-tools");
-    $("mobile-view").setAttribute("aria-expanded", "false");
-    focus?.focus({ preventScroll: true });
-  }
-
   function fitCompactProject() {
     if (!compactMedia.matches || drawing || canvas.parentElement.classList.contains("is-walking")) return;
     scene?.fit(pendingSlot !== null, false);
@@ -1345,7 +1323,6 @@
   function showMobileProject() {
     if (!compactMedia.matches) return;
     closeMobileBuild();
-    closeMobileView();
     cancelWallDrawing();
     scene?.stopMoving();
     $("mobile-project").setAttribute("aria-expanded", "true");
@@ -1372,8 +1349,7 @@
       ["mobile-objects", $("add-object"), $("object-catalog")],
       ["mobile-build-categories", $("select-plan")],
       ["mobile-build-undo", $("undo-module-delete"), $("module-removal-status")],
-      ["mobile-view-layers", $("view-layers")],
-      ["mobile-view-tools", $("orbit-controls"), $("scene-areas")],
+      ["mobile-view-tools", $("view-layers")],
       ["mobile-walk", $("walk-toggle")],
       ["mobile-metrics", $("scene-metrics")],
     ];
@@ -1389,7 +1365,7 @@
       scene?.stopMoving();
       closeMobileSheet(canvas);
       closeMobileBuild(canvas);
-      closeMobileView(canvas);
+      mobileView.hidden = !compact;
       document.body.classList.toggle("compact-ui", compact);
       $("mobile-dock").hidden = !compact;
       if (compact) projectWasOpen = project.open;
@@ -1408,11 +1384,6 @@
 
     $("mobile-project").addEventListener("click", showMobileProject);
     $("mobile-build-close").addEventListener("click", () => closeMobileBuild($("mobile-build")));
-    $("mobile-view-close").addEventListener("click", () => closeMobileView($("mobile-view")));
-    $("mobile-view").addEventListener("click", () => {
-      if (mobileView.hidden) showMobileView();
-      else closeMobileView();
-    });
     $("mobile-build").addEventListener("click", () => {
       if (mobileBuild.hidden) showMobileBuild();
       else closeMobileBuild();
@@ -1437,9 +1408,6 @@
     mobileSheet.addEventListener("click", event => {
       if (backdropDown && event.target === mobileSheet) closeMobileSheet();
     });
-    mobileView.addEventListener("click", event => {
-      if (event.target.closest("[data-camera='fit']")) closeMobileView(canvas);
-    });
     mobileSheet.addEventListener("cancel", event => {
       event.preventDefault();
       closeMobileSheet();
@@ -1448,7 +1416,6 @@
     matchMedia("(orientation: portrait)").addEventListener("change", () => {
       scene?.stopMoving();
       closeMobileBuild();
-      closeMobileView();
     });
     layout();
     if (compactMedia.matches && state.stage < model.lastStage) showMobileProject();
