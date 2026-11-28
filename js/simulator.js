@@ -10,7 +10,7 @@
   const ridge = model.roofHeight(width / 2);
   const $ = id => document.getElementById(id);
   const canvas = $("scene");
-  const compactMedia = matchMedia("(max-width: 760px), (max-width: 950px) and (max-height: 480px)");
+  const compactMedia = matchMedia("(max-width: 760px), (max-width: 1100px) and (max-height: 520px)");
   const mobileSheet = $("mobile-sheet");
   let mobilePane;
   let mobileOpener;
