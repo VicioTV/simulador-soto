@@ -298,7 +298,7 @@
 .sim-sheet .sim-layers { margin: 0; }
 .sim-sheet .sim-projects > summary { display: none; }
 
-.sim-build-tools {
+.sim-inline-tools {
   position: absolute;
   z-index: 2;
   inset: auto max(.5rem, env(safe-area-inset-right)) .4rem max(.5rem, env(safe-area-inset-left));
@@ -311,6 +311,7 @@
   background: var(--panel);
 }
 .sim-tool-rail,
+.sim-view-tools :is(.sim-layers, .sim-camera),
 .compact-ui #plan-selection .sim-plan-actions,
 .sim-build-tools .sim-actions {
   display: flex;
@@ -323,12 +324,15 @@
   touch-action: pan-x pan-y;
 }
 .sim-tool-rail .sim-button,
+.sim-view-tools .sim-button,
 .compact-ui #plan-selection .sim-button,
 .sim-build-tools .sim-actions .sim-button {
   flex: none;
   white-space: nowrap;
 }
 .sim-build-tools .sim-button, .compact-ui #plan-selection .sim-button { font-size: .875rem; }
+.sim-view-tools :is(.sim-layers, .sim-camera) { justify-content: flex-start; width: 100%; margin: 0; }
+.sim-view-tools #scene-areas { background: transparent; }
 .sim-build-tools .sim-button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .sim-build-tools .sim-button:focus-visible, .compact-ui #plan-selection .sim-button:focus-visible { outline-offset: -2px; }
 .sim-build-tools #add-object, .sim-build-tools #free-title, .sim-build-tools #free-mode > .sim-eyebrow,
@@ -444,7 +448,7 @@
   transform: translate(var(--stick-x, 0px), var(--stick-y, 0px));
 }
 .sim-walk-stick:active { cursor: grabbing; }
-.compact-ui .sim-view:not(.is-walking, .is-drawing, .has-build-tools) .sim-orbit-pad {
+.compact-ui .sim-view:not(.is-walking, .is-drawing, .has-build-tools, .has-view-tools) .sim-orbit-pad {
   position: absolute;
   z-index: 1;
   right: max(.45rem, calc(12.5% - 69px), env(safe-area-inset-right));

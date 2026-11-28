@@ -6,16 +6,16 @@
   <meta name="color-scheme" content="dark">
   <title>Simulador 3D · Proyecto Soto</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="css/site.css?v=2cfd18055ec4">
-  <link rel="stylesheet" href="css/simulator.css?v=2cfd18055ec4">
-  <script src="assets/vendor/three-0.160.0.min.js?v=2cfd18055ec4" defer></script>
-  <script src="js/simulator-model.js?v=2cfd18055ec4" defer></script>
-  <script src="js/simulator-projects.js?v=2cfd18055ec4" defer></script>
-  <script src="js/published-house.js?v=2cfd18055ec4" defer></script>
-  <script src="js/cloud-projects.js?v=2cfd18055ec4" defer></script>
-  <script src="js/walk-input.js?v=2cfd18055ec4" defer></script>
+  <link rel="stylesheet" href="css/site.css?v=f68f8fbcde7c">
+  <link rel="stylesheet" href="css/simulator.css?v=f68f8fbcde7c">
+  <script src="assets/vendor/three-0.160.0.min.js?v=f68f8fbcde7c" defer></script>
+  <script src="js/simulator-model.js?v=f68f8fbcde7c" defer></script>
+  <script src="js/simulator-projects.js?v=f68f8fbcde7c" defer></script>
+  <script src="js/published-house.js?v=f68f8fbcde7c" defer></script>
+  <script src="js/cloud-projects.js?v=f68f8fbcde7c" defer></script>
+  <script src="js/walk-input.js?v=f68f8fbcde7c" defer></script>
   <script>window.SotoCloudApiOrigin="https://simulador-soto.rodriguez26lucas.chatgpt.site";</script>
-  <script src="js/simulator.js?v=2cfd18055ec4" defer></script>
+  <script src="js/simulator.js?v=f68f8fbcde7c" defer></script>
 </head>
 <body class="simulator">
   <header class="sim-header">
@@ -216,7 +216,7 @@
         </div>
         <button class="sim-button sim-primary sim-walk-toggle" id="walk-toggle" type="button" aria-pressed="false" hidden>Caminar</button>
       </div>
-      <section id="mobile-build-tools" class="sim-build-tools" aria-label="Herramientas de construcción" hidden>
+      <section id="mobile-build-tools" class="sim-inline-tools sim-build-tools" aria-label="Herramientas de construcción" hidden>
         <div id="mobile-build-undo" class="sim-build-undo"></div>
         <div id="mobile-build-categories" class="sim-tool-rail" role="group" aria-label="Elegir herramienta">
           <button class="sim-button" type="button" data-build-category="modules" aria-controls="mobile-modules" aria-pressed="false">Módulos</button>
@@ -230,22 +230,22 @@
         <div id="mobile-objects" hidden></div>
         <p id="mobile-draw-status" class="sim-editor-note" role="status"></p>
       </section>
+      <section id="mobile-view-tools" class="sim-inline-tools sim-view-tools" aria-label="Controles de vista" hidden></section>
     </section>
   </main>
   <nav id="mobile-dock" class="sim-mobile-dock" aria-label="Herramientas del simulador" hidden>
-    <button class="sim-button" id="mobile-project" type="button" aria-haspopup="dialog">Proyecto</button>
+    <button class="sim-button" id="mobile-project" type="button" aria-haspopup="dialog" aria-controls="mobile-sheet" aria-expanded="false">Proyecto</button>
     <button class="sim-button" id="mobile-build" type="button" aria-controls="mobile-build-tools" aria-expanded="false">Construir</button>
-    <button class="sim-button" id="mobile-view" type="button" aria-haspopup="dialog">Ver</button>
+    <button class="sim-button" id="mobile-view" type="button" aria-controls="mobile-view-tools" aria-expanded="false">Ver</button>
     <div id="mobile-walk"></div>
   </nav>
   <dialog class="sim-panel sim-sheet" id="mobile-sheet" aria-labelledby="mobile-sheet-title">
     <header class="sim-sheet-header">
-      <h2 id="mobile-sheet-title"></h2>
+      <h2 id="mobile-sheet-title">Proyecto</h2>
       <button class="sim-button" id="mobile-close" type="button" autofocus>Cerrar</button>
     </header>
     <div class="sim-sheet-body" id="mobile-sheet-body">
-      <section id="mobile-project-pane" class="sim-sheet-pane" hidden></section>
-      <section id="mobile-view-pane" class="sim-sheet-pane" hidden></section>
+      <section id="mobile-project-pane" class="sim-sheet-pane"></section>
     </div>
   </dialog>
   <p class="sr-only" id="action-message" role="status"></p>
