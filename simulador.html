@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Simulador 3D · Proyecto Soto</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/site.css">
+  <link rel="stylesheet" href="css/simulator.css">
+  <script src="assets/vendor/three-0.160.0.min.js" defer></script>
+  <script src="js/simulator-model.js" defer></script>
+  <script src="js/simulator-projects.js" defer></script>
+  <script src="js/published-house.js" defer></script>
+  <script src="js/cloud-projects.js" defer></script>
+  <script>window.SotoCloudApiOrigin="https://simulador-soto.rodriguez26lucas.chatgpt.site";</script>
+  <script src="js/simulator.js" defer></script>
+</head>
+<body class="simulator">
+  <header class="sim-header">
+    <h1>Simulador 3D</h1>
+    <span class="sim-dimensions">M01 · 8 × 4&nbsp;m</span>
+  </header>
+  <main class="sim-main">
+    <aside class="sim-panel" aria-label="Construcción de módulos">
+      <details class="sim-projects" open>
+        <summary>Proyectos</summary>
+        <p class="sim-editor-note">Proyectos online públicos</p>
+        <p id="cloud-current" class="sim-measures"></p>
+        <form id="cloud-form">
+          <label for="cloud-name">Nombre del proyecto online</label>
+          <input class="sim-button" id="cloud-name" maxlength="80" type="text" autocomplete="off">
+          <div class="sim-actions">
+            <button class="sim-button sim-primary" id="cloud-save" type="submit">Guardar online</button>
+            <button class="sim-button" id="cloud-copy" type="button">Guardar copia online</button>
+          </div>
+        </form>
+        <label for="cloud-list">Biblioteca pública</label>
+        <div class="sim-project-open">
+          <select class="sim-button" id="cloud-list"></select>
+          <button class="sim-button" id="cloud-open" type="button" disabled>Abrir online</button>
+        </div>
+        <div class="sim-actions">
+          <button class="sim-button" id="cloud-refresh" type="button">Actualizar lista</button>
+          <button class="sim-button" id="cloud-delete" type="button" disabled>Eliminar online</button>
+          <button class="sim-button" id="cloud-restore" type="button" hidden>Deshacer eliminación online</button>
+        </div>
+        <p class="sim-editor-note" id="cloud-status" role="status"></p>
+        <button class="sim-button" id="project-published-house" type="button">Abrir casa publicada</button>
+        <details class="sim-device-projects">
+          <summary>Proyectos de este dispositivo y respaldos</summary>
+        <p id="project-current" class="sim-measures">Proyecto actual · Sin nombre</p>
+        <form id="project-form">
+          <label for="project-name">Nombre del proyecto</label>
+          <input class="sim-button" id="project-name" maxlength="80" type="text" autocomplete="off">
+          <div class="sim-actions">
+            <button class="sim-button sim-primary" type="submit">Guardar en este dispositivo</button>
+            <button class="sim-button" id="project-copy" type="button">Guardar copia</button>
+            <button class="sim-button" id="project-new" type="button">Nuevo</button>
+          </div>
+        </form>
+        <label for="project-list">Proyectos guardados</label>
+        <div class="sim-project-open">
+          <select class="sim-button" id="project-list"></select>
+          <button class="sim-button" id="project-open" type="button" disabled>Abrir</button>
+        </div>
+        <div class="sim-actions">
+          <button class="sim-button" id="project-delete" type="button" disabled>Eliminar proyecto</button>
+          <button class="sim-button" id="project-undo-delete" type="button" disabled>Deshacer eliminación</button>
+        </div>
+        <div class="sim-actions">
+          <button class="sim-button" id="project-export" type="button">Descargar respaldo</button>
+          <button class="sim-button" id="project-import" type="button">Importar respaldo</button>
+          <input id="project-file" type="file" accept=".json,application/json" hidden>
+        </div>
+        <p class="sim-editor-note" id="project-status" role="status"></p>
+        </details>
+      </details>
+      <section id="tutorial">
+        <p id="step-count" class="sim-eyebrow"></p>
+        <h2 id="step-title" tabindex="-1"></h2>
+        <p id="step-description"></p>
+        <ol id="step-list" class="sim-stages" aria-label="Etapas del tutorial"></ol>
+        <div class="sim-actions">
+          <button class="sim-button sim-primary" id="next-stage" type="button"></button>
+          <button class="sim-button" id="previous-stage" type="button">Atrás</button>
+        </div>
+      </section>
+      <section id="free-mode" hidden>
+        <p class="sim-eyebrow">Modo libre</p>
+        <h2 id="free-title" tabindex="-1">Ampliar el M01</h2>
+        <label for="module-select">Módulo seleccionado</label>
+        <select class="sim-button" id="module-select"></select>
+        <label for="module-type">Uso del módulo</label>
+        <select class="sim-button" id="module-type"></select>
+        <p id="space-measures" class="sim-measures"></p>
+        <p id="type-description"></p>
+        <div id="space-group" class="sim-space-group" hidden>
+          <label for="join-range">Tramo a conectar</label>
+          <select class="sim-button" id="join-range" aria-describedby="join-hint"></select>
+          <p id="join-hint">Se quitan las divisiones del tramo. Cada módulo conserva su uso y equipamiento.</p>
+          <div class="sim-actions">
+            <button class="sim-button" id="join-space" type="button">Unir ambiente</button>
+            <button class="sim-button" id="split-space" type="button">Separar ambiente</button>
+          </div>
+          <p id="group-error" class="sim-status" role="status"></p>
+        </div>
+        <p id="type-update" class="sim-editor-note" role="status"></p>
+        <div class="sim-actions">
+          <button class="sim-button sim-primary" id="add-module" type="button">Añadir módulo</button>
+          <button class="sim-button" id="delete-module" type="button">Eliminar módulo</button>
+        </div>
+        <fieldset id="placement" hidden>
+          <legend>Ubicación del nuevo módulo</legend>
+          <label><input type="radio" name="position" id="slot-start"> Extremo inicial</label>
+          <label><input type="radio" name="position" id="slot-end"> Extremo final</label>
+          <div class="sim-actions">
+            <button class="sim-button sim-primary" id="confirm-add" type="button">Colocar módulo</button>
+            <button class="sim-button" id="cancel-add" type="button">Cancelar</button>
+          </div>
+        </fieldset>
+      </section>
+      <div class="sim-foot">
+        <button class="sim-button" id="undo-module-delete" type="button" hidden>Deshacer eliminación de módulo</button>
+        <p class="sim-editor-note" id="module-removal-status" role="status"></p>
+        <p class="sim-scope">Modelo conceptual · perfiles, uniones y fundaciones pendientes de cálculo.</p>
+        <p class="sim-status" id="storage-message" role="status"></p>
+        <button class="sim-button sim-reset" id="restart" type="button">Reiniciar tutorial</button>
+      </div>
+    </aside>
+    <section class="sim-view" aria-label="Vista 3D del M01">
+      <canvas id="scene" tabindex="0" aria-label="Modelo tridimensional. Usá las flechas para girar y más o menos para acercar o alejar." aria-describedby="camera-help"></canvas>
+      <div class="sim-viewport-info">
+        <p id="scene-label" class="sim-view-label"></p>
+        <p id="scene-metrics" class="sim-metrics"></p>
+        <p id="scene-areas" class="sim-metrics"></p>
+        <div id="draw-tools" class="sim-draw-tools" hidden>
+          <div class="sim-plan-actions" role="group" aria-label="Edición en planta">
+            <button class="sim-button sim-primary" id="draw-wall" type="button" aria-pressed="false">Dibujar pared</button>
+            <button class="sim-button" id="draw-mesh" type="button" aria-pressed="false">Dibujar alambrado</button>
+            <button class="sim-button" id="draw-door" type="button" aria-pressed="false">Puerta</button>
+            <button class="sim-button" id="draw-window" type="button" aria-pressed="false">Ventana</button>
+            <button class="sim-button" id="move-opening" type="button" aria-pressed="false">Mover abertura</button>
+            <button class="sim-button" id="select-plan" type="button" aria-pressed="false">Seleccionar</button>
+            <button class="sim-button" id="erase-wall" type="button" aria-pressed="false">Borrar pared</button>
+            <button class="sim-button" id="add-object" type="button" aria-pressed="false">Añadir objeto</button>
+            <button class="sim-button sim-primary" id="finish-plan" type="button" hidden>Terminar</button>
+          </div>
+          <div class="sim-object-catalog" id="object-catalog" hidden>
+            <label for="catalog-object">Objeto</label>
+            <select id="catalog-object" class="sim-button"><option value="">Elegí qué colocar</option></select>
+          </div>
+          <p id="draw-status" class="sim-metrics" role="status"></p>
+          <p id="draw-measure" class="sim-metrics"></p>
+          <div id="plan-selection" class="sim-plan-selection" hidden>
+            <p id="selection-name" class="sim-metrics"></p>
+            <div class="sim-plan-actions" role="group" aria-label="Acciones de la selección">
+              <button class="sim-button" id="selection-move" type="button">Mover</button>
+              <button class="sim-button" id="selection-duplicate" type="button">Duplicar</button>
+              <button class="sim-button" id="selection-material" type="button" hidden>Convertir en alambrado</button>
+              <button class="sim-button" id="selection-rotate" type="button" hidden>Girar 90°</button>
+              <button class="sim-button" id="selection-delete" type="button">Eliminar</button>
+              <button class="sim-button" data-resize-opening="width:-.1" type="button" aria-label="Reducir ancho">Ancho −</button>
+              <button class="sim-button" data-resize-opening="width:.1" type="button" aria-label="Aumentar ancho">Ancho +</button>
+              <button class="sim-button" data-resize-opening="height:-.1" type="button" aria-label="Reducir alto">Alto −</button>
+              <button class="sim-button" data-resize-opening="height:.1" type="button" aria-label="Aumentar alto">Alto +</button>
+            </div>
+          </div>
+        </div>
+        <div id="view-layers" class="sim-layers" role="group" aria-label="Capas de la vista" hidden>
+          <button class="sim-button" id="toggle-interiors" type="button" aria-pressed="false">Ver interiores</button>
+          <button class="sim-button" id="toggle-walls" type="button" aria-pressed="false">Ocultar paredes</button>
+          <button class="sim-button" id="toggle-roof" type="button" aria-pressed="false">Ocultar cubierta</button>
+        </div>
+      </div>
+      <p id="view-error" class="sim-view-error" role="status" hidden>La vista 3D requiere WebGL. Podés seguir con los controles de construcción.</p>
+      <div class="sim-viewport-tools">
+        <p id="camera-help">Arrastrá para girar · rueda o pellizco para acercar</p>
+        <div class="sim-camera" id="orbit-controls" role="group" aria-label="Controles de cámara">
+          <button class="sim-button" type="button" data-camera="left" aria-label="Girar a la izquierda" title="Girar a la izquierda">↶</button>
+          <button class="sim-button" type="button" data-camera="right" aria-label="Girar a la derecha" title="Girar a la derecha">↷</button>
+          <button class="sim-button" type="button" data-camera="near" aria-label="Acercar" title="Acercar">+</button>
+          <button class="sim-button" type="button" data-camera="far" aria-label="Alejar" title="Alejar">−</button>
+          <button class="sim-button sim-fit" type="button" data-camera="fit">Encuadrar</button>
+        </div>
+        <div class="sim-camera" id="walk-controls" role="group" aria-label="Desplazamiento a pie" hidden>
+          <button class="sim-button" type="button" data-walk="left" aria-label="Caminar a la izquierda">←</button>
+          <button class="sim-button" type="button" data-walk="forward" aria-label="Caminar hacia adelante">↑</button>
+          <button class="sim-button" type="button" data-walk="back" aria-label="Caminar hacia atrás">↓</button>
+          <button class="sim-button" type="button" data-walk="right" aria-label="Caminar a la derecha">→</button>
+          <button class="sim-button" type="button" data-look="-1" aria-label="Mirar a la izquierda">↶</button>
+          <button class="sim-button" type="button" data-look="1" aria-label="Mirar a la derecha">↷</button>
+        </div>
+        <button class="sim-button sim-primary sim-walk-toggle" id="walk-toggle" type="button" aria-pressed="false" hidden>Caminar</button>
+      </div>
+    </section>
+  </main>
+  <p class="sr-only" id="action-message" role="status"></p>
+  <noscript>Activá JavaScript para usar el simulador 3D.</noscript>
+</body>
+</html>
+
+

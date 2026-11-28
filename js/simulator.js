@@ -1,0 +1,2140 @@
+"use strict";
+
+(function () {
+  const model = window.SotoSimulatorModel;
+  const projects = window.SotoSimulatorProjects;
+  const publishedHouse = window.SotoPublishedHouse;
+  const cloudApi = window.SotoCloudProjects;
+  const cloud = cloudApi.client(window.fetch.bind(window), window.SotoCloudApiOrigin);
+  const { width, bay, eave, overhang } = model.dimensions;
+  const ridge = model.roofHeight(width / 2);
+  const $ = id => document.getElementById(id);
+  const canvas = $("scene");
+  const cameraButtons = [...document.querySelectorAll("[data-camera]")];
+  const movementButtons = [...document.querySelectorAll("[data-walk], [data-look]")];
+  const number = (value, decimals = 0) => value.toLocaleString("es-AR", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  const unitCount = count => `${count} ${count === 1 ? "módulo" : "módulos"}`;
+  const stepText = [
+    "La huella marca 8 × 4 m entre los cuatro puntos de apoyo.",
+    "Los cuatro apoyos aparecen como símbolos en la huella.",
+    "Cuatro columnas marcan los 3 m de altura lateral.",
+    "Dos marcos a 15° definen el perfil. La cumbrera queda a 4,07 m.",
+    "Las líneas longitudinales y diagonales representan correas y arriostramientos.",
+  ];
+  const stepActions = ["Mostrar apoyos", "Mostrar columnas", "Mostrar marcos", "Mostrar correas y diagonales", "Colocar cubierta de chapa"];
+  const typeText = {
+    chapa: "Cubierta opaca con aleros laterales.",
+    transparente: "Faldones translúcidos para explorar el ingreso de luz.",
+    solar: "Cubierta opaca con paneles representados sobre un faldón.",
+    patio: "Sin cubierta. Conserva los marcos y tres vigas longitudinales.",
+    patio_libre: "Superficie al aire libre, sin cubierta ni estructura propia.",
+    piscina: "Vaso esquemático de 5 × 2,40 m al aire libre.",
+    hidroponia: "Cubierta translúcida y hileras de cultivo hidropónico.",
+    frutal: "Árboles frutales al aire libre, sin estructura propia.",
+    granja: "Cubierta de chapa, refugio y corral. Admite paredes y alambrados.",
+    acuaponia: "Estanque y bancales ilustrativos bajo cubierta translúcida.",
+    habitacion: "Cama de 1,60 × 2 m y lugar para guardado.",
+    banio: "Ducha, inodoro y lavatorio en una zona del ambiente.",
+    cocina: "Mesada de 60 cm de profundidad, heladera y comedor.",
+    living: "Sofá, mesa baja y mueble para pantalla.",
+    quincho: "Parrilla esquemática y mesa de comedor.",
+    recreacion: "Mesa de juego y estante, con espacio alrededor.",
+    garage: "Auto de 1,80 × 4,40 m. La abertura lateral se puede editar.",
+  };
+  const objectNames = {
+    bed: "Cama", wardrobe: "Placard", shower: "Ducha", toilet: "Inodoro", vanity: "Lavatorio", counter: "Mesada",
+    fridge: "Heladera", dining: "Comedor", sofa: "Sofá", coffee: "Mesa baja", media: "Mueble para pantalla", grill: "Parrilla",
+    game: "Mesa de juego", shelf: "Estante", car: "Auto", tree: "Árbol", shelter: "Refugio", pen: "Corral",
+    tray: "Bancal", pond: "Estanque", wardrobe_compact: "Placard compacto", counter_compact: "Mesada compacta",
+    vanity_compact: "Lavatorio compacto", chair: "Silla", table: "Mesa", pool: "Piscina",
+  };
+  const planButtons = { wall: "draw-wall", mesh: "draw-mesh", door: "draw-door", window: "draw-window", move: "move-opening", select: "select-plan",
+    erase: "erase-wall", addObject: "add-object" };
+  const resizeButtons = [...document.querySelectorAll("[data-resize-opening]")];
+
+  function getStorage() {
+    try { return window.localStorage; } catch { return undefined; }
+  }
+
+  const storage = getStorage();
+  const restore = model.load(storage);
+  const projectRestore = projects.read(storage);
+  let library = projectRestore.data;
+  let libraryVersion = projectRestore.raw;
+  let state = restore.data;
+  const preserveInvalid = restore.invalid;
+  const savedProject = projects.active(library);
+  try {
+    if (!preserveInvalid && !restore.issue && savedProject && storage.getItem(model.key) === null) {
+      state = model.validate(savedProject.data);
+    }
+  } catch { /* Keep the restored draft if the storage becomes unavailable. */ }
+  const houseCopy = publishedHouse.firstVisit(storage, restore, projectRestore);
+  let houseInMemory = Boolean(houseCopy?.issue);
+  if (houseCopy) {
+    state = houseCopy.draft;
+    if (houseCopy.library) {
+      library = houseCopy.library;
+      libraryVersion = houseCopy.raw;
+    }
+  }
+  let pendingSlot = null;
+  let hoverSlot = null;
+  let scene;
+  let joining = [];
+  let scenePieces = [];
+  let drawing = null;
+  let moduleUndo = null;
+  let cloudProjects = [];
+  let cloudBinding = null;
+  let cloudEpoch = 0;
+  let cloudBusy = false;
+  let pendingCloudCreation = null;
+  const cloudBindingKey = "soto-cloud-binding-v1";
+  let storedCloudBinding = null;
+  let bindingWrite = 0;
+  const cloudUndoKey = "soto-cloud-deleted-v1";
+  let deletedCloudProject = null;
+  try {
+    const entry = JSON.parse(storage.getItem(cloudUndoKey));
+    if (typeof entry?.id === "string" && /^[0-9a-f-]{36}$/i.test(entry.id) &&
+        Number.isSafeInteger(entry.revision) && entry.revision > 0) deletedCloudProject = entry;
+  } catch { /* The current tab can retain its own undo even without storage. */ }
+
+  for (const title of model.stageTitles) {
+    const item = document.createElement("li");
+    item.textContent = title;
+    $("step-list").append(item);
+  }
+  for (const [id, label] of Object.entries(model.types)) $("module-type").add(new Option(label, id));
+  $("storage-message").textContent = preserveInvalid ?
+    "Se conservó el borrador local inválido. Podés seguir en esta pestaña y descargar un respaldo." : restore.issue;
+  for (const [kind, label] of Object.entries(objectNames).sort((a, b) => a[1].localeCompare(b[1], "es"))) {
+    if (Object.hasOwn(model.catalog, kind)) $("catalog-object").add(new Option(label, kind));
+  }
+
+  function save() {
+    renderCloudCurrent();
+    if (preserveInvalid || houseCopy?.readOnly) return;
+    if (!projectRestore.issue) {
+      try {
+        projects.storageVersion(storage, libraryVersion);
+      } catch (error) {
+        $("storage-message").textContent = error.message;
+        return;
+      }
+    }
+    if (!model.save(storage, state)) {
+      $("storage-message").textContent = "El navegador no pudo guardar el avance de esta pestaña.";
+      return;
+    }
+    if (cloudBinding) void rememberCloudBinding();
+    const current = projects.active(library);
+    if (current && !projectRestore.issue) {
+      try {
+        const next = projects.saveProject(library, state, current.name);
+        libraryVersion = projects.persist(storage, next, undefined, libraryVersion);
+        library = next;
+      } catch (error) {
+        $("storage-message").textContent = "Se guardó el borrador, pero no se pudo actualizar el proyecto en la biblioteca.";
+        return;
+      }
+    }
+    $("storage-message").textContent = "";
+  }
+
+  function renderProjects({ selectId, updateName = true } = {}) {
+    const current = projects.active(library);
+    const name = current?.name ?? (houseInMemory ? publishedHouse.name : "");
+    $("project-current").textContent = `Proyecto actual · ${name || "Sin nombre"}`;
+    if (updateName) {
+      $("project-name").value = name;
+      if (!cloudBinding) $("cloud-name").value = name;
+    }
+    const list = $("project-list");
+    const selection = list.value;
+    list.replaceChildren(new Option("Elegí un proyecto", ""),
+      ...[...library.items].sort((a, b) => a.name.localeCompare(b.name, "es")).map(item => new Option(item.name, item.id)));
+    list.value = selectId ?? (library.items.some(item => item.id === selection) ? selection : current?.id ?? "");
+    updateProjectActions();
+  }
+
+  function updateProjectActions() {
+    const selected = $("project-list").value;
+    $("project-open").disabled = !selected;
+    $("project-delete").disabled = !selected;
+    $("project-undo-delete").disabled = !library.deletedProject;
+  }
+
+  function requireProjectStorage() {
+    if (houseCopy?.readOnly) throw new Error("El almacenamiento no está disponible. Podés descargar un respaldo.");
+    if (projectRestore.issue) throw new Error(projectRestore.issue);
+    if (preserveInvalid) throw new Error("El borrador local es inválido y se conservó. Podés descargar un respaldo.");
+  }
+
+  function saveNamedProject(copy = false) {
+    try {
+      requireProjectStorage();
+      const input = $("project-name").value;
+      const next = projects.saveProject(library, state, copy && !input.trim() ? "Proyecto" : input, { copy });
+      libraryVersion = projects.persist(storage, next, state, libraryVersion);
+      if (library.activeId !== next.activeId) {
+        clearModuleUndo();
+        detachCloud();
+      }
+      library = next;
+      houseInMemory = false;
+      renderProjects();
+      $("storage-message").textContent = "";
+      status("project-status", `Proyecto guardado · ${projects.active(library).name}`);
+    } catch (error) {
+      status("project-status", error.message, true);
+    }
+  }
+
+  function applyProjectDraft(draft, undo = null) {
+    cancelWallDrawing();
+    pendingSlot = null;
+    hoverSlot = null;
+    scene?.endWalk();
+    state = draft;
+    moduleUndo = undo;
+    scene?.restoreCamera();
+    status("draw-status");
+    status("draw-measure");
+    status("type-update");
+    status("group-error");
+    status("module-removal-status");
+    $("join-range").value = "";
+    $("storage-message").textContent = "";
+    render();
+  }
+
+  function changeProject(operation, message) {
+    try {
+      requireProjectStorage();
+      const next = projects.switchProject(library, state, operation);
+      libraryVersion = projects.persist(storage, next.library, next.draft, libraryVersion);
+      library = next.library;
+      houseInMemory = false;
+      detachCloud();
+      applyProjectDraft(next.draft);
+      renderProjects();
+      const name = projects.active(library)?.name;
+      status("project-status", name ? `${message} · ${name}` : message);
+      return true;
+    } catch (error) {
+      status("project-status", error.message, true);
+      return false;
+    }
+  }
+
+  $("project-form").addEventListener("submit", event => {
+    event.preventDefault();
+    saveNamedProject();
+  });
+  $("project-copy").addEventListener("click", () => saveNamedProject(true));
+  $("project-new").addEventListener("click", () => changeProject({ kind: "new" }, "Nuevo proyecto abierto."));
+  $("project-list").addEventListener("change", updateProjectActions);
+  $("project-open").addEventListener("click", () => changeProject({ kind: "open", id: $("project-list").value }, "Proyecto abierto"));
+  $("project-published-house").addEventListener("click", () => {
+    changeProject({ kind: "import", name: publishedHouse.name, data: publishedHouse.data }, "Copia de la casa abierta");
+  });
+  $("project-delete").addEventListener("click", () => {
+    try {
+      requireProjectStorage();
+      const target = library.items.find(item => item.id === $("project-list").value);
+      if (!target || !window.confirm(`¿Eliminar “${target.name}”? Podés deshacer la última eliminación.`)) return;
+      const next = projects.deleteProject(library, state, target.id);
+      libraryVersion = projects.persist(storage, next.library, next.draft, libraryVersion);
+      library = next.library;
+      if (next.draft) {
+        detachCloud();
+        applyProjectDraft(next.draft);
+      }
+      renderProjects({ selectId: "", updateName: Boolean(next.draft) });
+      status("project-status", `Proyecto eliminado · ${target.name}`);
+      $("project-undo-delete").focus({ preventScroll: true });
+    } catch (error) {
+      status("project-status", error.message, true);
+    }
+  });
+  $("project-undo-delete").addEventListener("click", () => {
+    try {
+      requireProjectStorage();
+      const next = projects.restoreDeleted(library);
+      libraryVersion = projects.persist(storage, next.library, undefined, libraryVersion);
+      library = next.library;
+      renderProjects({ selectId: next.project.id, updateName: false });
+      status("project-status", `Proyecto restaurado · ${next.project.name}`);
+      $("project-open").focus({ preventScroll: true });
+    } catch (error) {
+      status("project-status", error.message, true);
+    }
+  });
+
+  $("project-export").addEventListener("click", () => {
+    try {
+      const name = projects.active(library)?.name ?? ($("project-name").value.trim() || "Sin nombre");
+      const backup = projects.backup(name, state);
+      const url = URL.createObjectURL(new Blob([backup], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      const filename = name.toLocaleLowerCase("es").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
+      link.download = `${filename || "proyecto-soto"}.json`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      status("project-status", "Descarga de respaldo iniciada.");
+    } catch (error) {
+      status("project-status", error.message, true);
+    }
+  });
+  $("project-import").addEventListener("click", () => $("project-file").click());
+  $("project-file").addEventListener("change", async event => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      if (file.size > projects.maxBytes) throw new Error("El archivo supera el límite de 2 MB.");
+      const imported = projects.parseBackup(await file.text());
+      changeProject({ kind: "import", ...imported }, "Respaldo importado");
+    } catch (error) {
+      status("project-status", error.message, true);
+    }
+  });
+
+  function detachCloud() {
+    cloudEpoch++;
+    cloudBinding = null;
+    pendingCloudCreation = null;
+    bindingWrite++;
+    try {
+      if (storedCloudBinding !== null && storage.getItem(cloudBindingKey) === storedCloudBinding) {
+        storage.removeItem(cloudBindingKey);
+        storedCloudBinding = null;
+      }
+    } catch { /* An unavailable browser store cannot confirm an association. */ }
+    renderCloudCurrent();
+  }
+
+  async function rememberCloudBinding() {
+    if (!cloudBinding || projects.active(library) || houseCopy?.readOnly || preserveInvalid) return;
+    const write = ++bindingWrite;
+    const rawDraft = JSON.stringify(model.validate(state));
+    try {
+      if (storage.getItem(model.key) !== rawDraft) return;
+      const encoded = await cloudApi.encodeBinding(cloudBinding, rawDraft);
+      if (bindingWrite !== write || storage.getItem(model.key) !== rawDraft || storage.getItem(cloudBindingKey) !== storedCloudBinding) return;
+      storage.setItem(cloudBindingKey, encoded);
+      storedCloudBinding = encoded;
+    } catch { /* The online project is still usable in this tab. */ }
+  }
+
+  async function resumeCloudBinding() {
+    const started = cloudEpoch;
+    const draft = state;
+    try {
+      storedCloudBinding = storage.getItem(cloudBindingKey);
+      if (projects.active(library) || preserveInvalid || houseCopy || restore.issue) return;
+      const rawDraft = storage.getItem(model.key);
+      if (rawDraft !== JSON.stringify(model.validate(draft))) return;
+      const resumed = await cloudApi.decodeBinding(storedCloudBinding, rawDraft, model.validate);
+      if (!resumed || started !== cloudEpoch || state !== draft) return;
+      cloudBinding = resumed;
+      $("cloud-name").value = resumed.name;
+      renderCloudCurrent();
+    } catch { /* Keep the loaded draft separate from named online projects. */ }
+  }
+
+  function renderCloudCurrent() {
+    const dirty = cloudBinding && cloudApi.dirty(cloudBinding, model.validate(state), $("cloud-name").value);
+    $("cloud-current").textContent = cloudBinding ?
+      `${cloudBinding.name} · ${dirty ? "Cambios sin guardar online" : "Guardado online"}` : "Sin proyecto online abierto";
+  }
+
+  function renderCloud(selectId) {
+    const list = $("cloud-list");
+    const selected = selectId ?? list.value;
+    const date = new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeStyle: "short" });
+    list.replaceChildren(new Option("Elegí un proyecto", ""), ...cloudProjects.map(project =>
+      new Option(`${project.name} · ${date.format(new Date(project.updatedAt))}`, project.id)));
+    list.value = cloudProjects.some(project => project.id === selected) ? selected : "";
+    cloudActions();
+    renderCloudCurrent();
+  }
+
+  function cloudActions() {
+    const selected = Boolean($("cloud-list").value);
+    $("cloud-list").disabled = cloudBusy;
+    $("cloud-open").disabled = cloudBusy || !selected;
+    $("cloud-delete").disabled = cloudBusy || !selected;
+    for (const id of ["cloud-save", "cloud-copy", "cloud-refresh", "cloud-restore"]) $(id).disabled = cloudBusy;
+    $("cloud-restore").hidden = !deletedCloudProject;
+  }
+
+  async function refreshCloud(selectId) {
+    cloudProjects = await cloud.list();
+    renderCloud(selectId);
+  }
+
+  async function refreshAfterWrite(selectId) {
+    try { await refreshCloud(selectId); } catch {
+      // The write was acknowledged. A list failure does not undo it.
+      cloudActions();
+    }
+  }
+
+  async function cloudAction(run) {
+    if (cloudBusy) return;
+    cloudBusy = true;
+    cloudActions();
+    status("cloud-status", "Conectando con la biblioteca online…");
+    try {
+      await run();
+    } catch (error) {
+      const extra = error.latest ? " Tu diseño sigue abierto. Podés guardar una copia o abrir la versión de la biblioteca." : "";
+      status("cloud-status", error.message + extra, true);
+    } finally {
+      cloudBusy = false;
+      cloudActions();
+      renderCloudCurrent();
+    }
+  }
+
+  function persistDevice(libraryData, draft) {
+    requireProjectStorage();
+    libraryVersion = projects.persist(storage, libraryData, draft, libraryVersion);
+    library = libraryData;
+  }
+
+  function archiveNamedDraft() {
+    const local = projects.active(library);
+    if (local) persistDevice(projects.saveProject(library, state, local.name), state);
+  }
+
+  async function saveCloud(copy) {
+    const input = $("cloud-name").value;
+    const name = projects.cleanName(input);
+    const draft = model.validate(state);
+    const started = cloudEpoch;
+    const binding = copy ? null : cloudBinding;
+    archiveNamedDraft();
+    let project;
+    if (binding) {
+      project = await cloud.save(binding.id, { name, data: draft, revision: binding.revision });
+    } else {
+      const signature = JSON.stringify({ name, data: draft });
+      if (pendingCloudCreation?.signature !== signature) pendingCloudCreation = { signature, id: crypto.randomUUID() };
+      project = await cloud.create({ name, data: draft, idempotencyKey: pendingCloudCreation.id });
+      if (started === cloudEpoch) pendingCloudCreation = null;
+    }
+    if (started === cloudEpoch) {
+      try {
+        if (projects.active(library)) persistDevice(projects.switchProject(library, state, { kind: "new" }).library, state);
+        cloudBinding = cloudApi.bind(project);
+        void rememberCloudBinding();
+        if ($("cloud-name").value === input) $("cloud-name").value = project.name;
+        houseInMemory = false;
+        renderProjects({ updateName: false });
+      } catch {
+        status("cloud-status", "Guardado online. Abrí el proyecto desde la lista para seguir editando esa versión.");
+        await refreshAfterWrite(project.id);
+        return;
+      }
+    }
+    status("cloud-status", `Proyecto guardado online · ${project.name}`);
+    await refreshAfterWrite(project.id);
+  }
+
+  async function openCloud() {
+    const id = $("cloud-list").value;
+    if (!id) return;
+    const before = state;
+    const started = cloudEpoch;
+    const project = await cloud.open(id);
+    if (started !== cloudEpoch || state !== before) throw new Error("El diseño cambió mientras se abría el proyecto. Volvé a elegir Abrir online.");
+    const draft = model.validate(project.data);
+    const currentWasSaved = cloudBinding && !cloudApi.dirty(cloudBinding, model.validate(state), $("cloud-name").value);
+    const archived = projects.active(library) || !currentWasSaved ?
+      projects.switchProject(library, state, { kind: "new" }).library : library;
+    persistDevice(archived, draft);
+    detachCloud();
+    houseInMemory = false;
+    applyProjectDraft(draft);
+    cloudBinding = cloudApi.bind(project);
+    void rememberCloudBinding();
+    $("cloud-name").value = project.name;
+    renderProjects();
+    renderCloud(id);
+    status("cloud-status", `Proyecto abierto · ${project.name}`);
+  }
+
+  async function deleteCloud(project) {
+    storeCloudUndo(await cloud.remove(project.id, project.revision));
+    if (cloudBinding?.id === project.id) detachCloud();
+    cloudProjects = cloudProjects.filter(item => item.id !== project.id);
+    renderCloud();
+    status("cloud-status", `Proyecto eliminado online · ${project.name}`);
+  }
+
+  function storeCloudUndo(entry) {
+    deletedCloudProject = entry;
+    try {
+      if (entry) storage.setItem(cloudUndoKey, JSON.stringify(entry));
+      else storage.removeItem(cloudUndoKey);
+    } catch { /* Keep the undo in memory when storage is unavailable. */ }
+  }
+
+  $("cloud-form").addEventListener("submit", event => {
+    event.preventDefault();
+    void cloudAction(() => saveCloud(false));
+  });
+  $("cloud-copy").addEventListener("click", () => void cloudAction(() => saveCloud(true)));
+  $("cloud-name").addEventListener("input", renderCloudCurrent);
+  $("cloud-list").addEventListener("change", cloudActions);
+  $("cloud-open").addEventListener("click", () => void cloudAction(openCloud));
+  $("cloud-refresh").addEventListener("click", () => void cloudAction(async () => {
+    await refreshCloud();
+    status("cloud-status", cloudProjects.length ? "" : "La biblioteca pública está vacía.");
+  }));
+  $("cloud-delete").addEventListener("click", () => {
+    const selected = cloudProjects.find(project => project.id === $("cloud-list").value);
+    if (selected && window.confirm(`¿Eliminar “${selected.name}” de la biblioteca pública?`)) void cloudAction(() => deleteCloud(selected));
+  });
+  $("cloud-restore").addEventListener("click", () => void cloudAction(async () => {
+    if (!deletedCloudProject) return;
+    const restored = await cloud.restore(deletedCloudProject.id, deletedCloudProject.revision);
+    storeCloudUndo(null);
+    status("cloud-status", `Proyecto restaurado online · ${restored.name}`);
+    await refreshAfterWrite(restored.id);
+  }));
+
+  renderProjects();
+  renderCloud();
+  status("project-status", houseCopy?.issue || projectRestore.issue || projectRestore.notice || "", Boolean(projectRestore.issue && !houseCopy));
+  void cloudAction(async () => {
+    await resumeCloudBinding();
+    await refreshCloud();
+    status("cloud-status", cloudProjects.length ? "" : "La biblioteca pública está vacía.");
+  });
+
+  function update(next, message, stayInPlan = false) {
+    if (!stayInPlan) cancelWallDrawing();
+    const content = ["stage", "modules", "partitions", "openings", "poses", "removedWalls", "removedObjects", "addedObjects"];
+    if (moduleUndo && content.some(key => state[key] !== next[key])) clearModuleUndo();
+    state = next;
+    render();
+    save();
+    if (message) $("action-message").textContent = message;
+  }
+
+  function status(id, message = "", error = false) {
+    $(id).textContent = message;
+    $(id).dataset.error = String(error);
+  }
+
+  function clearModuleUndo() {
+    moduleUndo = null;
+    $("undo-module-delete").hidden = true;
+    status("module-removal-status");
+  }
+
+  function renderLayers(free) {
+    $("draw-tools").hidden = !free || !scene?.available();
+    $("view-layers").hidden = !free || !scene?.available() || Boolean(drawing);
+    const interiors = state.view.wallsHidden && state.view.roofHidden;
+    $("toggle-interiors").setAttribute("aria-pressed", String(interiors));
+    $("toggle-interiors").textContent = interiors ? "Mostrar exterior" : "Ver interiores";
+    for (const [button, hidden, name] of [
+      [$("toggle-walls"), state.view.wallsHidden, "paredes"],
+      [$("toggle-roof"), state.view.roofHidden, "cubierta"],
+    ]) {
+      button.setAttribute("aria-pressed", String(hidden));
+      button.textContent = `${hidden ? "Mostrar" : "Ocultar"} ${name}`;
+    }
+  }
+
+  const partitionMode = mode => mode === "wall" || mode === "mesh";
+  const partitionName = id => `${state.partitions.find(item => item.id === id)?.material === "mesh" ? "Alambrado" : "Tabique"} ${id.slice(2)}`;
+
+  function wallName(key) {
+    if (key.startsWith("internal:")) return partitionName(key.slice(9));
+    if (key.startsWith("left:")) return "Pared lateral izquierda";
+    if (key.startsWith("right:")) return "Pared lateral derecha";
+    return key === `end:${drawing.slot}` ? "Pared del frente" : "Pared del fondo";
+  }
+
+  function selectionDetails(selection) {
+    if (selection?.kind === "opening") {
+      return drawing.walls.find(wall => wall.key === selection.key)?.openings.find(item => item.id === selection.id);
+    }
+    if (selection?.kind === "wall") return drawing.walls.find(wall => wall.key === selection.key);
+    if (selection?.kind === "partition") return state.partitions.find(item => item.id === selection.id);
+    return scenePieces.find(item => item.id && item.id === selection?.id);
+  }
+
+  function renderPlanContext() {
+    const selection = drawing?.selection;
+    const detail = selectionDetails(selection);
+    $("plan-selection").hidden = !detail || drawing.mode !== "select";
+    if (!detail || drawing.mode !== "select") return;
+    const opening = selection.kind === "opening";
+    const object = selection.kind === "object";
+    const wall = selection.kind === "wall";
+    $("selection-name").textContent = opening ?
+      `${detail.kind === "door" ? "Puerta" : "Ventana"} · ${number(detail.width, 2)} × ${number(detail.height, 2)} m` :
+      object ? objectNames[detail.kind] : wall ? wallName(selection.key) : `${partitionName(selection.id)} · ${number(detail.length, 2)} m`;
+    $("selection-move").hidden = wall;
+    $("selection-duplicate").hidden = wall;
+    $("selection-material").hidden = selection.kind !== "partition";
+    $("selection-material").textContent = detail.material === "mesh" ? "Convertir en pared" : "Convertir en alambrado";
+    $("selection-rotate").hidden = !object;
+    for (const button of resizeButtons) button.hidden = !opening;
+  }
+
+  function drawingUi(active) {
+    const mode = drawing?.mode;
+    const newWall = partitionMode(mode) && !drawing.partitionId && !drawing.copy;
+    for (const [action, button] of Object.entries(planButtons)) $(button).setAttribute("aria-pressed", String(mode === action && (!partitionMode(action) || newWall)));
+    $("draw-wall").textContent = newWall && mode === "wall" ? "Cancelar dibujo" : "Dibujar pared";
+    $("draw-mesh").textContent = newWall && mode === "mesh" ? "Cancelar alambrado" : "Dibujar alambrado";
+    $("finish-plan").hidden = !active || newWall;
+    $("object-catalog").hidden = mode !== "addObject" || Boolean(drawing.copy);
+    canvas.parentElement.classList.toggle("is-drawing", active);
+    $("camera-help").textContent = partitionMode(mode) ? "Vista en planta · el trazo se alinea a lo ancho o a lo largo" :
+      mode ? "Puertas en naranja · ventanas en celeste · Esc termina" : "Arrastrá para girar · rueda o pellizco para acercar";
+    canvas.setAttribute("aria-label", partitionMode(mode) ? "Plano del módulo. Marcá el inicio y el final. También podés usar las flechas y Enter." :
+      mode ? "Plano del módulo. Marcá una pared o abertura. También podés usar las flechas y Enter." :
+        "Modelo tridimensional. Usá las flechas para girar y más o menos para acercar o alejar.");
+    renderLayers(state.stage === model.lastStage);
+    renderPlanContext();
+    scene?.layers();
+    scene?.refreshMarks();
+  }
+
+  function cancelWallDrawing(focus = false) {
+    if (!drawing) return;
+    const mode = drawing.mode;
+    drawing = null;
+    status("draw-measure");
+    status("draw-status", focus ? (partitionMode(mode) ? "Dibujo cancelado." : "Edición en planta terminada.") : "");
+    drawingUi(false);
+    if (focus) $(planButtons[mode] ?? "select-plan").focus({ preventScroll: true });
+  }
+
+  function markWallPoint(worldPoint, commit) {
+    if (!drawing || !worldPoint) return;
+    let point;
+    try {
+      point = model.drawingPoint(drawing.slot, worldPoint);
+    } catch (error) {
+      if (commit) status("draw-status", error.message, true);
+      drawing.cursor = null;
+      drawing.draft = null;
+      status("draw-measure");
+      scene?.refreshMarks();
+      return;
+    }
+    drawing.cursor = point;
+    drawing.keyboard = { x: worldPoint.x, z: worldPoint.z };
+    if (!drawing.anchor) {
+      if (commit) {
+        drawing.anchor = point;
+        status("draw-status", "Inicio marcado. Marcá el final.");
+      }
+      scene?.refreshMarks();
+      return;
+    }
+    const value = model.partitionBetween(drawing.anchor, point);
+    const mode = drawing.mode;
+    if (mode === "mesh") value.material = "mesh";
+    const measure = `${number(value.length, 2)} m`;
+    if (!commit && drawing.draft && Object.keys(value).every(key => value[key] === drawing.draft.value[key])) return;
+
+    try {
+      const next = drawing.copy ? model.duplicatePartition(state, drawing.copy.id, value) :
+        model.changePartition(state, drawing.partitionId ?? "", value);
+      if (commit) {
+        if (drawing.copy) {
+          drawing.selection = { kind: "partition", id: next.id };
+          const duplicated = next.data.partitions.find(item => item.id === next.id);
+          finishSelectionChange(next.data, duplicated.material === "mesh" ? "Alambrado duplicado." : "Tabique duplicado.");
+        } else if (drawing.partitionId) finishSelectionChange(next.data, `${partitionName(next.id)} movido.`);
+        else {
+          cancelWallDrawing();
+          update(next.data);
+          status("draw-status", `${partitionName(next.id)} creado · ${number(value.length, 2)} m`);
+          $(planButtons[mode]).focus({ preventScroll: true });
+        }
+        return;
+      }
+      drawing.draft = { value, valid: true };
+      status("draw-measure", measure);
+    } catch (error) {
+      drawing.draft = { value, valid: false };
+      status("draw-measure", `${measure} · ${error.message}`, true);
+      if (commit) status("draw-status", "Marcá otro punto final.", true);
+    }
+    scene?.refreshMarks();
+  }
+
+  function startPlan(mode) {
+    if (drawing?.mode === mode && !drawing.partitionId && !drawing.copy) {
+      cancelWallDrawing(true);
+      return;
+    }
+    const selected = state.modules.find(module => module.slot === state.selected);
+    if (!scene?.available() || !selected) return;
+    if (!["select", "addObject"].includes(mode) && !model.partitionable(selected.type)) {
+      status("draw-status", "Este tipo de módulo no admite paredes ni alambrados.", true);
+      return;
+    }
+    cancelWallDrawing();
+    if (pendingSlot !== null) cancelPlacement();
+    scene.endWalk();
+    const keyboard = { x: width / 2, z: (selected.slot + .5) * bay };
+    drawing = { mode, slot: selected.slot, anchor: null, cursor: null, draft: null, keyboard, walls: model.openingPlan(state), source: null };
+    hoverSlot = null;
+    canvas.style.cursor = "";
+    drawingUi(true);
+    status("draw-status", partitionMode(mode) ? "Marcá el inicio sobre el piso." :
+      mode === "select" ? "Tocá una pared, una abertura o un objeto." :
+        mode === "erase" ? "Tocá una pared para borrarla junto con sus aberturas." :
+          mode === "addObject" ? "Elegí un objeto y marcá su lugar en el piso." :
+            mode === "move" ? "Elegí la puerta o ventana que querés mover." : "Marcá una pared para colocar. Podés agregar varias.");
+    if (mode === "addObject") {
+      $("catalog-object").focus({ preventScroll: true });
+      return;
+    }
+    canvas.focus({ preventScroll: true });
+    canvas.scrollIntoView({ block: "nearest" });
+  }
+  for (const [mode, button] of Object.entries(planButtons)) $(button).addEventListener("click", () => startPlan(mode));
+  $("finish-plan").addEventListener("click", () => cancelWallDrawing(true));
+  function markOpeningPoint(point, commit, hitRadius) {
+    const { mode, walls, source } = drawing;
+    drawing.keyboard = { x: point.x, z: point.z };
+    if (mode === "move" && !source) {
+      drawing.marker = model.openingAtPoint(walls, point, hitRadius);
+      if (commit) {
+        if (drawing.marker) {
+          drawing.source = drawing.marker;
+          status("draw-status", "Abertura elegida. Marcá la pared y el lugar donde querés moverla.");
+        } else {
+          status("draw-status", "Tocá el marcador naranja o celeste de una abertura.", true);
+        }
+      }
+      scene?.refreshMarks();
+      return;
+    }
+    const opening = source?.opening ?? model.openingPreset(mode);
+    const target = model.openingTarget(walls, point, opening.width, hitRadius);
+    if (!target) {
+      drawing.draft = null;
+      if (commit) status("draw-status", "Marcá sobre una pared del módulo.", true);
+      status("draw-measure");
+      scene?.refreshMarks();
+      return;
+    }
+    if (!commit && drawing.draft?.key === target.wall.key && drawing.draft.center === target.center) return;
+    drawing.draft = { key: target.wall.key, wall: target.wall, center: target.center, width: opening.width, valid: false };
+    const label = opening.kind === "door" ? "Puerta" : "Ventana";
+    try {
+      if (!target.fits) throw new Error("La abertura no entra en esta pared.");
+      const next = drawing.copy ? model.duplicateOpening(state, source.wall.key, opening.id, target.wall.key, target.center) :
+        source ? model.moveOpening(state, source.wall.key, opening.id, target.wall.key, target.center) :
+        model.changeOpening(state, target.wall.key, "", { ...opening, center: target.center });
+      drawing.draft.valid = true;
+      if (commit) {
+        drawing.source = null;
+        drawing.marker = null;
+        drawing.draft = null;
+        drawing.walls = model.openingPlan(next.data);
+        if (drawing.selection) {
+          drawing.selection = { kind: "opening", key: target.wall.key, id: next.id };
+          finishSelectionChange(next.data, `${label} ${drawing.copy ? "duplicada" : "movida"}.`);
+          return;
+        }
+        update(next.data, "", true);
+        status("draw-measure");
+        status("draw-status", `${label} ${source ? "movida. Elegí otra abertura." : "colocada. Marcá otra pared o terminá."}`);
+        return;
+      }
+      status("draw-measure", `${label} · ${number(opening.width, 2)} m`);
+    } catch (error) {
+      status("draw-measure", error.message, true);
+      if (commit) status("draw-status", "Elegí otro lugar en la pared.", true);
+    }
+    scene?.refreshMarks();
+  }
+
+  function markPlanPoint(point, commit, hitRadius = .26) {
+    if (!drawing || !point) return;
+    if (partitionMode(drawing.mode)) return markWallPoint(point, commit);
+    if (drawing.mode === "object") return markObjectPoint(point, commit);
+    if (drawing.mode === "erase") return markErasePoint(point, commit, hitRadius);
+    if (drawing.mode === "addObject") return markAddObjectPoint(point, commit);
+    if (drawing.mode !== "select") return markOpeningPoint(point, commit, hitRadius);
+    drawing.keyboard = { x: point.x, z: point.z };
+    if (commit) {
+      const z0 = drawing.slot * bay;
+      const visiblePieces = scenePieces.filter(piece => piece.z + piece.d / 2 >= z0 && piece.z - piece.d / 2 <= z0 + bay);
+      drawing.selection = model.planSelection(drawing.walls, visiblePieces, point, hitRadius);
+      status("draw-status", drawing.selection ? "" : "Tocá una pared, una abertura o un objeto.", !drawing.selection);
+      renderPlanContext();
+    }
+    scene?.refreshMarks();
+  }
+
+  function finishSelectionChange(next, message) {
+    Object.assign(drawing, { mode: "select", source: null, marker: null, eraseTarget: null, draft: null, anchor: null, partitionId: null, copy: null,
+      walls: model.openingPlan(next) });
+    update(next, "", true);
+    drawingUi(true);
+    status("draw-measure");
+    status("draw-status", message);
+  }
+
+  function markErasePoint(point, commit, hitRadius) {
+    drawing.keyboard = { x: point.x, z: point.z };
+    const target = model.wallAtPoint(drawing.walls, point, hitRadius);
+    drawing.eraseTarget = target;
+    status("draw-measure", target ? `Borrar ${wallName(target.key).toLocaleLowerCase("es")}` : "");
+    if (commit && target) {
+      try {
+        const name = wallName(target.key);
+        const next = model.deleteWall(state, target.key);
+        drawing.walls = model.openingPlan(next);
+        drawing.eraseTarget = null;
+        update(next, "", true);
+        status("draw-measure");
+        const article = target.key.startsWith("internal:") ? "el" : "la";
+        status("draw-status", `Se eliminó ${article} ${name.toLocaleLowerCase("es")} con sus aberturas.`);
+      } catch (error) { status("draw-status", error.message, true); }
+    } else if (commit) status("draw-status", "Tocá una pared para borrarla.", true);
+    scene?.refreshMarks();
+  }
+
+  function markAddObjectPoint(point, commit) {
+    drawing.keyboard = { x: point.x, z: point.z };
+    const copied = drawing.copy ? selectionDetails(drawing.copy) : null;
+    const kind = copied?.kind ?? $("catalog-object").value;
+    if (!kind) {
+      if (commit) status("draw-status", "Elegí un objeto de la lista.", true);
+      return;
+    }
+    const pose = { x: Math.round(point.x * 10) / 10, z: Math.round(point.z * 10) / 10, turns: copied?.turns ?? 0 };
+    if (!commit && drawing.draft?.pose.x === pose.x && drawing.draft.pose.z === pose.z) return;
+    drawing.draft = { pose, valid: false };
+    try {
+      const next = copied ? model.duplicateObject(state, copied.id, pose) : model.addObject(state, kind, pose);
+      drawing.draft.valid = true;
+      if (commit) {
+        if (copied) {
+          drawing.selection = { kind: "object", id: next.id };
+          finishSelectionChange(next.data, "Objeto duplicado.");
+          return;
+        }
+        drawing.draft = null;
+        update(next.data, "", true);
+        status("draw-status", `Objeto añadido · ${objectNames[kind]}. Tocá otro lugar para añadir uno más.`);
+      }
+      status("draw-measure");
+    } catch (error) {
+      status("draw-measure", error.message, true);
+    }
+    scene?.refreshMarks();
+  }
+  $("catalog-object").addEventListener("change", () => {
+    if (drawing?.mode !== "addObject") return;
+    drawing.draft = null;
+    status("draw-measure");
+    status("draw-status", $("catalog-object").value ? "Tocá el piso para colocar el objeto." : "Elegí un objeto de la lista.");
+    scene?.refreshMarks();
+    canvas.focus();
+  });
+
+  function markObjectPoint(point, commit) {
+    const object = selectionDetails(drawing.selection);
+    if (!object) return;
+    drawing.keyboard = { x: point.x, z: point.z };
+    const pose = { x: Math.round(point.x * 10) / 10, z: Math.round(point.z * 10) / 10, turns: object.turns ?? 0 };
+    if (!commit && drawing.draft?.pose.x === pose.x && drawing.draft.pose.z === pose.z) return;
+    drawing.draft = { pose, valid: false };
+    try {
+      const next = model.moveObject(state, object.id, pose);
+      if (commit) {
+        finishSelectionChange(next, "Objeto movido.");
+        return;
+      }
+      drawing.draft.valid = true;
+      status("draw-measure");
+    } catch (error) {
+      status("draw-measure", error.message, true);
+    }
+    scene?.refreshMarks();
+  }
+
+  $("selection-move").addEventListener("click", () => {
+    const selection = drawing?.selection;
+    const detail = selectionDetails(selection);
+    if (!detail || selection.kind === "wall") return;
+    if (selection.kind === "partition") Object.assign(drawing, { mode: "wall", partitionId: selection.id });
+    else if (selection.kind === "object") drawing.mode = "object";
+    else Object.assign(drawing, { mode: "move", source: { wall: drawing.walls.find(wall => wall.key === selection.key), opening: detail } });
+    drawingUi(true);
+    status("draw-status", selection.kind === "partition" ? "Marcá el nuevo inicio y el final del tabique." :
+      selection.kind === "object" ? "Marcá el lugar del objeto." : "Marcá la nueva ubicación sobre una pared.");
+    canvas.focus({ preventScroll: true });
+  });
+  $("selection-duplicate").addEventListener("click", () => {
+    const selection = drawing?.selection;
+    const detail = selectionDetails(selection);
+    if (!detail || selection.kind === "wall") return;
+    drawing.copy = selection;
+    if (selection.kind === "partition") drawing.mode = "wall";
+    else if (selection.kind === "object") drawing.mode = "addObject";
+    else Object.assign(drawing, { mode: "move", source: { wall: drawing.walls.find(wall => wall.key === selection.key), opening: detail } });
+    drawingUi(true);
+    status("draw-status", selection.kind === "partition" ? "Marcá el inicio y el final de la copia." :
+      selection.kind === "object" ? "Marcá dónde colocar la copia." : "Tocá una pared para colocar la copia.");
+    canvas.focus({ preventScroll: true });
+  });
+  $("selection-material").addEventListener("click", () => {
+    const selection = drawing?.selection;
+    const detail = selectionDetails(selection);
+    if (!detail || selection.kind !== "partition") return;
+    const mesh = detail.material !== "mesh";
+    try {
+      const next = model.setPartitionMaterial(state, selection.id, mesh ? "mesh" : undefined);
+      finishSelectionChange(next, mesh ? "Tabique convertido en alambrado." : "Alambrado convertido en pared.");
+    } catch (error) { status("draw-status", error.message, true); }
+  });
+  $("selection-delete").addEventListener("click", () => {
+    const selection = drawing?.selection;
+    if (!selection) return;
+    try {
+      const next = selection.kind === "opening" ? model.changeOpening(state, selection.key, selection.id, null).data :
+        selection.kind === "object" ? model.deleteObject(state, selection.id) :
+          model.deleteWall(state, selection.kind === "partition" ? model.partitionKey(selection.id) : selection.key);
+      drawing.selection = null;
+      finishSelectionChange(next, selection.kind === "opening" ? "Abertura eliminada." :
+        selection.kind === "object" ? "Objeto eliminado." : "Pared y aberturas eliminadas.");
+    } catch (error) { status("draw-status", error.message, true); }
+  });
+  $("selection-rotate").addEventListener("click", () => {
+    const object = selectionDetails(drawing?.selection);
+    if (!object || drawing.selection.kind !== "object") return;
+    try {
+      const next = model.moveObject(state, object.id, { x: object.x, z: object.z, turns: ((object.turns ?? 0) + 1) % 4 });
+      finishSelectionChange(next, "Objeto girado 90°.");
+    } catch (error) { status("draw-status", error.message, true); }
+  });
+  for (const button of resizeButtons) button.addEventListener("click", () => {
+    const selection = drawing?.selection;
+    const opening = selectionDetails(selection);
+    if (!opening || selection.kind !== "opening") return;
+    const [field, delta] = button.dataset.resizeOpening.split(":");
+    const value = { ...opening, [field]: Number((opening[field] + Number(delta)).toFixed(4)) };
+    try {
+      finishSelectionChange(model.changeOpening(state, selection.key, selection.id, value).data, "Medida actualizada.");
+    } catch (error) { status("draw-status", error.message, true); }
+  });
+
+  function render() {
+    const free = state.stage === model.lastStage;
+    const pieces = model.piecesFor(state);
+    scenePieces = pieces;
+    $("tutorial").hidden = free;
+    $("free-mode").hidden = !free;
+    $("undo-module-delete").hidden = !moduleUndo;
+    renderLayers(free);
+    renderPlanContext();
+    $("walk-toggle").hidden = !free;
+    $("walk-toggle").disabled = !scene?.available();
+    if (free) {
+      const space = model.selectedSpace(state);
+      const selected = state.modules.find(module => module.slot === state.selected);
+      $("module-select").replaceChildren(...state.modules.map(item => new Option(model.label(item.slot), item.slot)));
+      $("module-select").value = state.selected;
+      $("module-type").value = selected.type;
+      $("type-description").textContent = typeText[selected.type];
+      const interior = model.enclosed(selected.type) ? ` · Interior de referencia ${number(width - model.wall * 2, 2)} × ${number(bay - model.wall * 2, 2)} m` : "";
+      const connected = space.count > 1 ? ` · ${unitCount(space.count)} conectados (${width} × ${space.count * bay} m nominales)` : "";
+      $("space-measures").textContent = `${width} × ${bay} m nominales por módulo${interior}${connected}`;
+      $("scene-label").textContent = `${model.label(selected.slot)} · ${model.types[selected.type]}`;
+      const totals = model.totals(state.modules);
+      $("scene-metrics").textContent = `${unitCount(totals.count)} · ${totals.width} × ${totals.length} m · ${number(totals.area)} m² totales`;
+      $("scene-areas").textContent = `${number(totals.coveredArea)} m² cubiertos · ${number(totals.openArea)} m² abiertos · ${totals.frames} marcos`;
+      const range = $("join-range");
+      const previousRange = range.value;
+      joining = model.joinOptions(state);
+      range.replaceChildren(...joining.map(({ first, last, count }) => new Option(
+        `${unitCount(count)} · ${model.label(first)} a ${model.label(last)}`, `${first}:${last}`,
+      )));
+      if (joining.some(({ first, last }) => previousRange === `${first}:${last}`)) range.value = previousRange;
+      $("space-group").hidden = !joining.length && space.count === 1;
+      range.disabled = !joining.length;
+      $("join-space").disabled = !joining.length;
+      $("split-space").disabled = space.count === 1;
+      $("add-module").disabled = state.modules.length === model.maxModules || pendingSlot !== null;
+      $("add-module").textContent = state.modules.length === model.maxModules ? "Límite de 30 módulos" : "Añadir módulo";
+      $("placement").hidden = pendingSlot === null;
+      const slots = model.openSlots(state);
+      $("slot-start").checked = pendingSlot !== null && pendingSlot === slots[0];
+      $("slot-end").checked = pendingSlot !== null && pendingSlot === slots[1];
+
+    } else {
+      $("step-count").textContent = `Tutorial · paso ${state.stage + 1} de ${model.stageTitles.length}`;
+      $("step-title").textContent = model.stageTitles[state.stage];
+      $("step-description").textContent = stepText[state.stage];
+      $("next-stage").textContent = stepActions[state.stage];
+      $("previous-stage").disabled = state.stage === 0;
+      [...$("step-list").children].forEach((item, index) => {
+        item.classList.toggle("sim-done", index < state.stage);
+        if (index === state.stage) item.setAttribute("aria-current", "step");
+        else item.removeAttribute("aria-current");
+      });
+      $("scene-label").textContent = `M01 · ${model.stageTitles[state.stage]}`;
+      $("scene-metrics").textContent = state.stage === 0 ? "En replanteo · 8 × 4 m previstos" : "En montaje · 8 × 4 m previstos";
+      $("scene-areas").textContent = "";
+    }
+    scene?.rebuild(pieces);
+  }
+
+  function preview(slot) {
+    const start = pendingSlot === null;
+    cancelWallDrawing();
+
+    scene?.endWalk();
+    pendingSlot = slot;
+    hoverSlot = null;
+    scene?.fit(true);
+    render();
+    if (start) (slot === model.openSlots(state)[0] ? $("slot-start") : $("slot-end")).focus();
+    $("action-message").textContent = `Ubicación elegida: ${model.label(slot)}. Confirmá para colocar el módulo.`;
+  }
+
+  function cancelPlacement() {
+    if (pendingSlot === null) return;
+    pendingSlot = null;
+    hoverSlot = null;
+    render();
+    $("add-module").focus();
+    $("action-message").textContent = "Ubicación cancelada.";
+  }
+
+  $("next-stage").addEventListener("click", () => {
+    const next = model.advance(state);
+    update(next);
+    (next.stage === model.lastStage ? $("free-title") : $("step-title")).focus();
+    if (next.stage === model.lastStage) $("action-message").textContent = "M01 completo. Modo libre habilitado.";
+  });
+  $("previous-stage").addEventListener("click", () => {
+    update(model.previous(state));
+    $("step-title").focus();
+  });
+  $("module-select").addEventListener("change", event => {
+    cancelWallDrawing();
+    status("draw-status");
+
+    $("group-error").textContent = "";
+    update(model.select(state, Number(event.target.value)));
+    scene?.centerSelected();
+  });
+  $("module-type").addEventListener("change", event => {
+    cancelWallDrawing();
+    status("draw-status");
+    const type = event.target.value;
+    const changed = Object.keys(state.poses).some(id => id.startsWith(`${state.selected}:`));
+    const next = model.retype(state, type);
+
+    if (next === state) {
+      render();
+      const hasPartitions = model.partitionsFor(state.selected, state.partitions).length;
+      status("type-update", hasPartitions && !model.partitionable(type) ?
+        "Eliminá los tabiques antes de elegir un uso que no los admita." :
+        "Revisá los objetos que se cruzarían con el nuevo uso.", true);
+      return;
+    }
+    update(next, `Uso de ${model.label(state.selected)} actualizado a ${model.types[type]}.`);
+    status("type-update", changed ? "El nuevo uso incorpora su equipamiento inicial. Las aberturas personalizadas se conservan." : "");
+  });
+  $("join-space").addEventListener("click", () => {
+    const [first, last] = $("join-range").value.split(":").map(Number);
+    const next = model.join(state, first, last);
+    if (next === state) {
+      $("group-error").textContent = "Elegí un tramo contiguo que incluya completos los ambientes existentes.";
+      return;
+    }
+
+    $("group-error").textContent = "";
+    update(next, `Se quitaron las divisiones internas entre ${model.label(first)} y ${model.label(last)}.`);
+    if ($("join-space").disabled) $("split-space").focus();
+  });
+  $("split-space").addEventListener("click", () => {
+    $("group-error").textContent = "";
+    const next = model.separate(state);
+    if (next === state) {
+      $("group-error").textContent = "Revisá los objetos que impiden restituir las divisiones antes de separar.";
+      return;
+    }
+
+    update(next, "Se restituyeron las divisiones. Cada módulo conserva su equipamiento.");
+    $("join-range").focus();
+  });
+  $("add-module").addEventListener("click", () => preview(model.openSlots(state)[1]));
+  $("slot-start").addEventListener("change", () => preview(model.openSlots(state)[0]));
+  $("slot-end").addEventListener("change", () => preview(model.openSlots(state)[1]));
+  $("cancel-add").addEventListener("click", cancelPlacement);
+  $("confirm-add").addEventListener("click", () => {
+    const slot = pendingSlot;
+    const next = model.add(state, slot);
+    if (next === state) {
+      status("type-update", "Reubicá el objeto que ocupa el lugar del nuevo apoyo antes de ampliar.", true);
+      return;
+    }
+    pendingSlot = null;
+    hoverSlot = null;
+    scene?.endWalk();
+    update(next, `${model.label(slot)} colocado.`);
+    $("module-type").focus();
+  });
+  $("delete-module").addEventListener("click", () => {
+    const name = model.label(state.selected);
+    try {
+      const snapshot = model.validate(state);
+      const next = model.removeModule(snapshot);
+      const interior = snapshot.modules.some(module => module.slot === snapshot.selected - 1) &&
+        snapshot.modules.some(module => module.slot === snapshot.selected + 1);
+      const consequence = snapshot.modules.length === 1 ?
+        "Se quitará su contenido y volverás al tutorial." : interior ?
+          "Se quitará su contenido. Al unir las caras vecinas, tiene prioridad la pared personalizada del lado fijo." :
+          "Se quitará su contenido.";
+      if (!window.confirm(`¿Eliminar “${name}”? ${consequence}`)) return;
+      applyProjectDraft(next, snapshot);
+      save();
+      status("module-removal-status", `Módulo eliminado · ${name}`);
+      $("undo-module-delete").focus();
+    } catch (error) {
+      status("module-removal-status", error.message, true);
+    }
+  });
+  $("undo-module-delete").addEventListener("click", () => {
+    if (!moduleUndo) return;
+    applyProjectDraft(moduleUndo);
+    save();
+    status("module-removal-status", "Se restauró el tramo anterior.");
+    $("delete-module").focus({ preventScroll: true });
+  });
+  $("restart").addEventListener("click", () => {
+    if (changeProject({ kind: "new" }, "Tutorial reiniciado en un nuevo proyecto.")) $("step-title").focus();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    if (drawing) cancelWallDrawing(true);
+
+    else if (pendingSlot !== null) cancelPlacement();
+    else scene?.endWalk();
+  });
+  $("walk-toggle").addEventListener("click", () => {
+    if (!scene) return;
+    if (scene.endWalk()) return;
+    cancelWallDrawing();
+
+    if (pendingSlot !== null) cancelPlacement();
+    scene.startWalk();
+    canvas.focus({ preventScroll: true });
+  });
+
+  function changeView(view) {
+    state = model.setView(state, view);
+    if (moduleUndo) moduleUndo = { ...moduleUndo, view: state.view };
+    renderLayers(true);
+    scene?.layers();
+    save();
+  }
+  for (const [id, key] of [["toggle-walls", "wallsHidden"], ["toggle-roof", "roofHidden"]]) {
+    $(id).addEventListener("click", () => changeView({ [key]: !state.view[key] }));
+  }
+  $("toggle-interiors").addEventListener("click", () => {
+    const show = state.view.wallsHidden && state.view.roofHidden;
+    changeView({ wallsHidden: !show, roofHidden: !show });
+  });
+  function createScene() {
+    const T = window.THREE;
+    const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setClearColor(0x171b19);
+    const world = new T.Scene();
+    world.fog = new T.Fog(0x171b19, 45, 185);
+    const camera = new T.PerspectiveCamera(43, 1, 0.08, 600);
+    const ray = new T.Raycaster();
+    const floor = new T.Plane(new T.Vector3(0, 1, 0), 0);
+    const up = new T.Vector3(0, 1, 0);
+    const nextPoint = new T.Vector3();
+    const direction = new T.Vector3();
+    const solid = new T.Group();
+    const marks = new T.Group();
+    const pickTargets = [];
+    world.add(solid, marks);
+
+    world.add(new T.HemisphereLight(0xdde7e4, 0x676151, 2.15));
+    const sun = new T.DirectionalLight(0xffe7c8, 2.15);
+    sun.position.set(5, 12, -8);
+    world.add(sun);
+
+    const grid = new T.GridHelper(320, 320, 0x626655, 0x41453e);
+    grid.position.set(4, -0.035, 2);
+    grid.material.transparent = true;
+    grid.material.opacity = .62;
+    world.add(grid);
+    const terrain = new T.Mesh(new T.PlaneGeometry(390, 390), new T.MeshBasicMaterial({ color: 0x242923 }));
+    terrain.rotation.x = -Math.PI / 2;
+    terrain.position.y = -.055;
+    world.add(terrain);
+
+    const color = (shade, extra = {}) => new T.MeshStandardMaterial({ color: shade, roughness: .8, ...extra });
+    const surfaces = {
+      footing: color(0xaaa29a), column: color(0x9b6e50), frame: color(0xb77950), purlin: color(0x6a6b62),
+      stake: new T.MeshBasicMaterial({ color: 0xffa36a }),
+      roof: color(0xb7b7aa, { metalness: .27, side: T.DoubleSide }),
+      seam: color(0x757c73), glass: color(0x88d8cf, { opacity: .33, transparent: true, depthWrite: false, side: T.DoubleSide }),
+      solar: color(0x304e71, { metalness: .15, side: T.DoubleSide }), solarGrid: color(0x728ca1),
+      court: color(0x57554a), soil: color(0x594531), tray: color(0x858c78), leaf: color(0x76935b),
+      brightLeaf: color(0xa1aa62), trunk: color(0x6b4c34), shelter: color(0x8c6447), fence: color(0x997d64),
+      pond: color(0x4e9ea4, { metalness: .15, side: T.DoubleSide }),
+      pool: color(0x258dce, { roughness: .25, metalness: .1 }),
+      wall: color(0xc0ab90), wood: color(0x955e39), linen: color(0xe3dac5), upholstery: color(0x586e62),
+      window: color(0x97d5e1, { opacity: .54, transparent: true, depthWrite: false }),
+      ceramic: color(0xe2ded1), dark: color(0x363a36), car: color(0x487d8d), black: color(0x202322),
+      highlight: new T.LineBasicMaterial({ color: 0xffa36a }),
+      slot: new T.LineDashedMaterial({ color: 0xb6b3a5, dashSize: .25, gapSize: .17 }),
+      invalid: new T.LineBasicMaterial({ color: 0xff806c }),
+      planGrid: new T.LineBasicMaterial({ color: 0x7e8174, transparent: true, opacity: .52 }),
+      planPoint: new T.MeshBasicMaterial({ color: 0xffc29b, side: T.DoubleSide }),
+      planFloor: new T.MeshBasicMaterial({ color: 0x303630, side: T.DoubleSide }),
+      planExisting: new T.MeshBasicMaterial({ color: 0xc0b599, side: T.DoubleSide }),
+      planFence: new T.MeshBasicMaterial({ color: 0x96b3aa, side: T.DoubleSide }),
+      fenceWire: new T.LineBasicMaterial({ color: 0xb8c7c6, transparent: true, opacity: .82, depthWrite: false }),
+      fencePost: color(0x8d9d9a, { metalness: .35, roughness: .48 }),
+      planValid: new T.MeshBasicMaterial({ color: 0xffa36a, side: T.DoubleSide }),
+      planInvalid: new T.MeshBasicMaterial({ color: 0xff806c, side: T.DoubleSide }),
+      planDoor: new T.MeshBasicMaterial({ color: 0xffa36a, side: T.DoubleSide, depthTest: false }),
+      planWindow: new T.MeshBasicMaterial({ color: 0x8fd9eb, side: T.DoubleSide, depthTest: false }),
+      planOpeningSelected: new T.MeshBasicMaterial({ color: 0xffecbb, side: T.DoubleSide, depthTest: false }),
+      planOpeningValid: new T.MeshBasicMaterial({ color: 0xb8e4a4, side: T.DoubleSide, depthTest: false }),
+      planOpeningInvalid: new T.MeshBasicMaterial({ color: 0xff7272, side: T.DoubleSide, depthTest: false }),
+      preview: new T.MeshBasicMaterial({ color: 0xff9c63, opacity: .17, transparent: true, depthWrite: false, side: T.DoubleSide }),
+      hover: new T.MeshBasicMaterial({ color: 0xc1b9a4, opacity: .10, transparent: true, depthWrite: false, side: T.DoubleSide }),
+      base: new T.MeshBasicMaterial({ color: 0x1d211d, side: T.DoubleSide }),
+    };
+    let walkObstacles = [];
+
+    function clear(group) {
+      for (const child of [...group.children]) {
+        group.remove(child);
+        child.traverse(object => object.geometry?.dispose());
+      }
+    }
+
+    function mesh(geometry, material, group = solid) {
+      const object = new T.Mesh(geometry, material);
+      group.add(object);
+      return object;
+    }
+
+    function box(x, y, z, sx, sy, sz, material, group = solid) {
+      const object = mesh(new T.BoxGeometry(sx, sy, sz), material, group);
+      object.position.set(x, y, z);
+      return object;
+    }
+
+    function beam(ax, ay, az, bx, by, bz, size, material) {
+      const origin = new T.Vector3(ax, ay, az);
+      const end = new T.Vector3(bx, by, bz);
+      direction.subVectors(end, origin);
+      const object = box((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2, size, direction.length(), size, material);
+      object.quaternion.setFromUnitVectors(up, direction.normalize());
+      return object;
+    }
+
+    function quad(xa, xb, za, zb, ya, yb, material, group = solid) {
+      const geo = new T.BufferGeometry();
+      geo.setAttribute("position", new T.Float32BufferAttribute([xa, ya, za, xa, ya, zb, xb, yb, zb, xb, yb, za], 3));
+      geo.setIndex([0, 1, 2, 0, 2, 3]);
+      geo.computeVertexNormals();
+      return mesh(geo, material, group);
+    }
+
+    function outline(slot, material, count = 1) {
+      const z = slot * bay;
+      const end = z + count * bay;
+      const points = [[0, z], [width, z], [width, end], [0, end], [0, z]];
+      const geometry = new T.BufferGeometry().setFromPoints(points.map(([x, zz]) => new T.Vector3(x, .033, zz)));
+      const line = new T.Line(geometry, material);
+      line.computeLineDistances();
+      line.renderOrder = 1;
+      marks.add(line);
+    }
+
+    function addFrame(slot) {
+      const z = slot * bay;
+      if (state.stage === 0) {
+        for (const x of [0, width]) box(x, .045, z, .15, .09, .15, surfaces.stake);
+      } else {
+        for (const piece of model.supports([slot])) {
+          if (piece.kind === "footing" || state.stage >= 2) {
+            box(piece.x, piece.base + piece.h / 2, piece.z, piece.w, piece.h, piece.d, surfaces[piece.kind]);
+          }
+        }
+      }
+      if (state.stage >= 3) {
+        const start = solid.children.length;
+        beam(-overhang, model.roofHeight(-overhang), z, width / 2, ridge, z, .15, surfaces.frame);
+        beam(width / 2, ridge, z, width + overhang, model.roofHeight(width + overhang), z, .15, surfaces.frame);
+        for (const part of solid.children.slice(start)) part.userData.planOccluder = true;
+      }
+    }
+
+    function addRoof(z, material, ridges) {
+      for (const [xa, xb] of [[-overhang, width / 2], [width / 2, width + overhang]]) {
+        quad(xa, xb, z, z + bay, model.roofSkinHeight(xa), model.roofSkinHeight(xb), material);
+        if (ridges) {
+          for (let zz = z + .18; zz < z + bay; zz += .32) {
+            beam(xa, model.roofHeight(xa) + .11, zz, xb, model.roofHeight(xb) + .11, zz, .018, surfaces.seam);
+          }
+        }
+      }
+    }
+
+    function addSolar(z) {
+      for (const [xa, xb] of [[4.6, 6.45], [6.58, 8.43]]) {
+        for (let panel = 0; panel < 3; panel++) {
+          const za = z + .27 + panel * 1.2;
+          const zb = za + 1.03;
+          const ya = model.roofHeight(xa) + .16;
+          const yb = model.roofHeight(xb) + .16;
+          quad(xa, xb, za, zb, ya, yb, surfaces.solar);
+          beam(xa, ya + .01, (za + zb) / 2, xb, yb + .01, (za + zb) / 2, .027, surfaces.solarGrid);
+          for (const fraction of [1 / 3, 2 / 3]) {
+            const x = xa + (xb - xa) * fraction;
+            beam(x, model.roofHeight(x) + .17, za, x, model.roofHeight(x) + .17, zb, .027, surfaces.solarGrid);
+          }
+        }
+      }
+    }
+
+    function wireFence(x, z, w, d, h, base, axis, group) {
+      const transverse = axis === "x";
+      const span = transverse ? w : d;
+      const points = [];
+      const add = (along, y) => {
+        const offset = along - span / 2;
+        points.push(transverse ? x + offset : x, base + y, transverse ? z : z + offset);
+      };
+      const spacing = .20;
+      for (let step = -Math.ceil(span / spacing); step <= Math.ceil(h / spacing); step++) {
+        const offset = step * spacing;
+        const first = Math.max(0, -offset);
+        const last = Math.min(span, h - offset);
+        if (last - first < .001) continue;
+        add(first, first + offset);
+        add(last, last + offset);
+        add(span - first, first + offset);
+        add(span - last, last + offset);
+      }
+      add(0, h);
+      add(span, h);
+      add(0, 0);
+      add(span, 0);
+      const geometry = new T.BufferGeometry();
+      geometry.setAttribute("position", new T.Float32BufferAttribute(points, 3));
+      group.add(new T.LineSegments(geometry, surfaces.fenceWire));
+      if (base > 0) return;
+      const thickness = Math.min(.065, span / 2);
+      const bays = Math.ceil(span / 2.2);
+      for (let index = 0; index <= bays; index++) {
+        const position = thickness / 2 + (span - thickness) * (index / bays) - span / 2;
+        box(transverse ? x + position : x, base + h / 2, transverse ? z : z + position, thickness, h, thickness, surfaces.fencePost, group);
+      }
+    }
+
+    function objectParts({ kind: itemKind, renderKind: kind = itemKind, x, z, w, d, h, base, roofProfile, material, axis }, group = solid) {
+      if (material === "mesh" && kind !== "window") {
+        wireFence(x, z, w, d, h, base, axis, group);
+        return;
+      }
+      if (roofProfile) {
+        const shape = new T.Shape();
+        shape.moveTo(roofProfile[0][0], base);
+        for (const [profileX, profileY] of roofProfile) shape.lineTo(profileX, profileY);
+        shape.lineTo(roofProfile.at(-1)[0], base);
+        shape.closePath();
+        const wallMesh = mesh(new T.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false }), surfaces.wall, group);
+        wallMesh.position.z = z - d / 2;
+        return;
+      }
+      // Fractions keep all visible parts within the same footprint used for walking collisions.
+      const part = (surface, sx, sy, sz, px = 0, py = 0, pz = 0) =>
+        box(x + w * px, base + h * (py + sy / 2), z + d * pz, w * sx, h * sy, d * sz, surfaces[surface], group);
+      const table = (finish = "wood", topWidth = 1, topDepth = 1) => {
+        part(finish, topWidth, .12, topDepth, 0, .88);
+        for (const xx of [-.37, .37]) for (const zz of [-.37, .37]) part("wood", .08, .88, .095, xx * topWidth, 0, zz * topDepth);
+      };
+      const top = surface => part(surface, 1, .09, 1, 0, .91);
+      switch (kind) {
+        case "wall":
+        case "lintel":
+          part("wall", 1, 1, 1);
+          break;
+        case "window":
+          part("window", 1, 1, 1);
+          if (w > d) {
+            for (const yy of [0, .97]) part("wall", 1, .03, 1, 0, yy);
+            for (const xx of [-.49, .49]) part("wall", .02, 1, 1, xx);
+          } else {
+            for (const yy of [0, .97]) part("wall", 1, .03, 1, 0, yy);
+            for (const zz of [-.49, .49]) part("wall", 1, 1, .02, 0, 0, zz);
+          }
+          break;
+        case "bed":
+          part("wood", 1, .42, 1);
+          part("linen", .97, .26, .96, 0, .42);
+          part("wood", 1, 1, .07, 0, 0, -.465);
+          for (const xx of [-.23, .23]) part("linen", .39, .13, .24, xx, .68, -.29);
+          part("upholstery", .96, .05, .53, 0, .68, .21);
+          break;
+        case "wardrobe":
+        case "fridge":
+          part(kind === "wardrobe" ? "wood" : "ceramic", 1, 1, .96, 0, 0, -.02);
+          part("dark", .035, .22, .06, .15, .42, .47);
+          break;
+        case "shower":
+          part("ceramic", 1, .06, 1);
+          part("glass", .035, .93, 1, -.48, .07);
+          part("glass", 1, .93, .035, 0, .07, -.48);
+          break;
+        case "toilet":
+          part("ceramic", .7, .55, .6, 0, 0, .15);
+          part("ceramic", 1, .18, .64, 0, .48, .14);
+          part("ceramic", .9, 1, .27, 0, 0, -.34);
+          break;
+        case "vanity":
+        case "counter":
+          part("wood", 1, .91, .96, 0, 0, -.02);
+          top("ceramic");
+          part("dark", .28, .025, .55, -.23, .975);
+          break;
+        case "dining":
+          table("wood", 1, .55);
+          for (const xx of [-.28, .28]) for (const zz of [-.41, .41]) part("upholstery", .23, .55, .16, xx, 0, zz);
+          break;
+        case "chair":
+          for (const xx of [-.37, .37]) for (const zz of [-.37, .37]) part("dark", .12, .44, .12, xx, 0, zz);
+          part("wood", 1, .09, 1, 0, .44);
+          for (const xx of [-.38, .38]) part("dark", .1, .44, .10, xx, .53, -.43);
+          part("wood", .91, .18, .13, 0, .82, -.43);
+          break;
+        case "table":
+          table();
+          break;
+        case "coffee":
+          table();
+          break;
+        case "sofa":
+          part("upholstery", 1, .56, 1);
+          part("upholstery", 1, .44, .22, 0, .56, -.39);
+          for (const xx of [-.44, .44]) part("upholstery", .12, .24, .75, xx, .56, .09);
+          break;
+        case "media":
+          part("wood", 1, .42, 1);
+          part("dark", .77, .52, .14, 0, .48);
+          break;
+        case "grill":
+          part("shelter", 1, .47, 1);
+          part("dark", .89, .04, .88, 0, .47);
+          part("wood", 1, .28, .12, 0, .51, -.44);
+          part("wood", .62, .15, .77, 0, .79, -.11);
+          part("wood", .28, .06, .35, 0, .94, -.12);
+          break;
+        case "game":
+          table("upholstery");
+          for (const xx of [-.485, .485]) part("wood", .03, .095, 1, xx, .905);
+          for (const zz of [-.48, .48]) part("wood", 1, .095, .04, 0, .905, zz);
+          break;
+        case "shelf":
+          for (const xx of [-.47, .47]) part("wood", .06, 1, 1, xx);
+          for (const yy of [.06, .38, .70, .94]) part("wood", 1, .06, 1, 0, yy);
+          break;
+        case "car":
+          part("car", 1, .40, .89, 0, .19);
+          part("dark", .48, .29, .76, .04, .59);
+          part("car", .37, .12, .74, .06, .88);
+          for (const xx of [-.32, .32]) for (const zz of [-.42, .42]) {
+            const wheel = mesh(new T.CylinderGeometry(.28, .28, .15, 12), surfaces.black, group);
+            wheel.rotation.x = Math.PI / 2;
+            wheel.position.set(x + w * xx, .28, z + d * zz);
+          }
+          break;
+        case "tree": {
+          part("trunk", .12, .64, .12);
+          const crown = mesh(new T.IcosahedronGeometry(1, 1), surfaces.leaf, group);
+          crown.position.set(x, h * .72, z);
+          crown.scale.set(w / 2, h * .28, d / 2);
+          break;
+        }
+        case "shelter":
+          part("shelter", .92, .85, .9);
+          part("dark", .035, .46, .32, .45);
+          part("roof", 1, .08, 1, 0, .92);
+          break;
+        case "pen":
+          for (const xx of [-.485, .485]) for (const zz of [-.48, .48]) part("fence", .026, 1, .03, xx, 0, zz);
+          for (const yy of [.33, .74]) {
+            for (const xx of [-.485, .485]) part("fence", .016, .07, 1, xx, yy);
+            for (const zz of [-.48, .48]) part("fence", 1, .07, .022, 0, yy, zz);
+          }
+          break;
+        case "tray":
+          for (const xx of [-.39, .39]) part("soil", .04, .66, .65, xx);
+          part("tray", 1, .18, 1, 0, .66);
+          for (const xx of [-.39, -.19, 0, .19, .39]) {
+            const leaf = mesh(new T.IcosahedronGeometry(.14, 0), surfaces.brightLeaf, group);
+            leaf.position.set(x + w * xx, .83, z);
+          }
+          break;
+        case "pond":
+          part("soil", 1, .88, 1);
+          part("pond", .89, .025, .9, 0, .875);
+          for (const xx of [-.47, .47]) part("soil", .06, .12, 1, xx, .88);
+          for (const zz of [-.47, .47]) part("soil", 1, .12, .06, 0, .88, zz);
+          break;
+        case "pool":
+          part("ceramic", 1, .24, 1);
+          part("pool", .94, .42, .88, 0, .24);
+          for (const xx of [-.485, .485]) part("ceramic", .03, .76, 1, xx, .24);
+          for (const zz of [-.47, .47]) part("ceramic", .94, .76, .06, 0, .24, zz);
+          break;
+      }
+    }
+
+    function trackPicking(targets, slot, layer) {
+      for (const target of targets) {
+        target.userData.slot = slot;
+        target.userData.layer = layer;
+
+        pickTargets.push(target);
+      }
+    }
+
+    function addBay({ slot, type }) {
+      const z = slot * bay;
+      const ground = type === "frutal" ? surfaces.soil : !model.covered(type) || model.enclosed(type) ? surfaces.court : surfaces.base;
+      quad(0, width, z, z + bay, -.02, -.02, ground);
+      const firstPickable = solid.children.length;
+      if (state.stage >= 3 && model.structural(type)) beam(width / 2, ridge, z, width / 2, ridge, z + bay, .095, surfaces.frame);
+      if (state.stage >= 4 && type === "patio") {
+        for (const x of [0, width]) beam(x, eave, z, x, eave, z + bay, .13, surfaces.frame);
+      }
+      if (state.stage >= 4 && model.covered(type)) {
+        for (const x of [-overhang, 0, 2, 6, width, width + overhang]) {
+          const y = model.roofHeight(x) + .015;
+          beam(x, y, z, x, y, z + bay, .065, surfaces.purlin);
+        }
+        for (const [xa, xb] of [[0, width / 2], [width / 2, width]]) {
+          beam(xa, model.roofHeight(xa) - .06, z, xb, model.roofHeight(xb) - .06, z + bay, .038, surfaces.purlin);
+        }
+      }
+      if (state.stage < model.lastStage) return;
+      const framing = solid.children.slice(firstPickable);
+      for (const part of framing) part.userData.planOccluder = true;
+      trackPicking(framing, slot);
+      const firstRoof = solid.children.length;
+      if (["chapa", "solar", "granja"].includes(type) || model.enclosed(type)) addRoof(z, surfaces.roof, true);
+      if (["transparente", "hidroponia", "acuaponia"].includes(type)) addRoof(z, surfaces.glass, false);
+      if (type === "solar") addSolar(z);
+      trackPicking(solid.children.slice(firstRoof), slot, "roofHidden");
+    }
+
+    function drawMarks() {
+      clear(marks);
+      if (drawing) {
+        drawWallPlan();
+        return;
+      }
+      const selected = model.selectedSpace(state);
+      outline(selected?.first ?? 0, surfaces.highlight, selected?.count);
+      for (const slot of model.openSlots(state)) {
+        outline(slot, slot === pendingSlot ? surfaces.highlight : surfaces.slot);
+        if (slot === pendingSlot || slot === hoverSlot) {
+          quad(0, width, slot * bay, (slot + 1) * bay, .015, .015, slot === pendingSlot ? surfaces.preview : surfaces.hover, marks);
+        }
+      }
+    }
+
+    function drawWallPlan() {
+      const z0 = drawing.slot * bay;
+      quad(0, width, z0, z0 + bay, .02, .02, surfaces.planFloor, marks);
+      outline(drawing.slot, surfaces.highlight);
+      const gridPoints = [];
+      for (let x = 1; x < width; x++) gridPoints.push(new T.Vector3(x, .028, z0), new T.Vector3(x, .028, z0 + bay));
+      for (let z = 1; z < bay; z++) gridPoints.push(new T.Vector3(0, .028, z0 + z), new T.Vector3(width, .028, z0 + z));
+      marks.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(gridPoints), surfaces.planGrid));
+      for (const piece of walkObstacles) {
+        if (piece.kind !== "wall" || piece.base !== 0) continue;
+        const left = Math.max(0, piece.x - piece.w / 2);
+        const right = Math.min(width, piece.x + piece.w / 2);
+        const near = Math.max(z0, piece.z - piece.d / 2);
+        const far = Math.min(z0 + bay, piece.z + piece.d / 2);
+        const selected = drawing.selection?.kind === "partition" && drawing.selection.id === piece.partition;
+        const trace = piece.material === "mesh" ? surfaces.planFence : surfaces.planExisting;
+        if (right > left && far > near) quad(left, right, near, far, .04, .04, selected ? surfaces.planOpeningSelected : trace, marks);
+      }
+
+      const mark = (x, z, material, radius = .09) => {
+        const dot = mesh(new T.CircleGeometry(radius, 18), material, marks);
+        dot.rotateX(-Math.PI / 2);
+        dot.position.set(x, .066, z0 + z);
+      };
+      const object = drawing.selection?.kind === "object" ? selectionDetails(drawing.selection) : null;
+      if (object) objectMark(object.x, object.z, object.w, object.d, surfaces.highlight);
+      if (drawing.mode === "object" && object && drawing.draft) {
+        const { pose, valid } = drawing.draft;
+        objectMark(pose.x, pose.z, object.w, object.d, valid ? surfaces.highlight : surfaces.invalid);
+      }
+      if (drawing.mode === "addObject" && drawing.draft) {
+        const objectType = drawing.copy ? selectionDetails(drawing.copy) : model.catalog[$("catalog-object").value];
+        const { pose, valid } = drawing.draft;
+        if (objectType) objectMark(pose.x, pose.z, objectType.w, objectType.d, valid ? surfaces.highlight : surfaces.invalid);
+      }
+      if (!partitionMode(drawing.mode)) {
+        function stripe(wall, center, span, thickness, material, order) {
+          const start = Math.max(wall.start, center - span / 2) + wall.origin;
+          const end = Math.min(wall.end, center + span / 2) + wall.origin;
+          const side = wall.fixed - thickness / 2;
+          const far = wall.fixed + thickness / 2;
+          const shape = wall.axis === "x" ? quad(start, end, side, far, .065, .065, material, marks) :
+            quad(side, far, start, end, .065, .065, material, marks);
+          shape.renderOrder = order;
+        }
+        for (const wall of drawing.walls) for (const opening of wall.openings) {
+          const active = drawing.source ?? drawing.marker;
+          const selected = (active?.wall.key === wall.key && active.opening.id === opening.id) ||
+            (drawing.selection?.kind === "opening" && drawing.selection.key === wall.key && drawing.selection.id === opening.id);
+          stripe(wall, opening.center, opening.width, selected ? .31 : .22,
+            selected ? surfaces.planOpeningSelected : opening.kind === "door" ? surfaces.planDoor : surfaces.planWindow, 2);
+        }
+        if (drawing.draft?.wall) {
+          const { wall, center, width, valid } = drawing.draft;
+          stripe(wall, center, width, .27, valid ? surfaces.planOpeningValid : surfaces.planOpeningInvalid, 3);
+        } else if (!drawing.marker) {
+          mark(drawing.keyboard.x, drawing.keyboard.z - z0, surfaces.planPoint, .055);
+        }
+        const selectedWall = drawing.selection?.kind === "wall" ? selectionDetails(drawing.selection) : null;
+        const wallFocus = drawing.eraseTarget ?? selectedWall;
+        if (wallFocus) {
+          stripe(wallFocus, (wallFocus.start + wallFocus.end) / 2, wallFocus.end - wallFocus.start, .24,
+            drawing.eraseTarget ? surfaces.planOpeningInvalid : surfaces.planOpeningSelected, 4);
+        }
+        return;
+      }
+      const draft = drawing.draft;
+      if (!draft) {
+        if (drawing.anchor) mark(drawing.anchor.x, drawing.anchor.z, surfaces.planPoint, .12);
+        else if (drawing.cursor) mark(drawing.cursor.x, drawing.cursor.z, surfaces.planPoint);
+        return;
+      }
+      const { x, z, axis, length } = draft.value;
+      const material = draft.valid ? surfaces.planValid : surfaces.planInvalid;
+      const half = model.wall / 2;
+      if (length > 0 && axis === "x") quad(x, x + length, z0 + z - half, z0 + z + half, .053, .053, material, marks);
+      else if (length > 0) quad(x - half, x + half, z0 + z, z0 + z + length, .053, .053, material, marks);
+      mark(x, z, material, .12);
+      mark(axis === "x" ? x + length : x, axis === "z" ? z + length : z, material, .12);
+    }
+
+    function objectMark(x, z, w, d, material) {
+      const points = [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]
+        .map(([dx, dz]) => new T.Vector3(x + dx * (w / 2 + .06), .055, z + dz * (d / 2 + .06)));
+      const line = new T.Line(new T.BufferGeometry().setFromPoints(points), material);
+      marks.add(line);
+    }
+
+    let raf = 0;
+    let contextAvailable = true;
+    let view = state.camera;
+    let walker = null;
+    let planScale = .025;
+    let lastFrame = 0;
+    const movement = new Map();
+    const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+    const azimuthWrap = azimuth => Math.atan2(Math.sin(azimuth), Math.cos(azimuth));
+
+    function fitted(includeOpen = false) {
+      const slots = state.modules.map(module => module.slot);
+      if (!slots.length) slots.push(0);
+      if (includeOpen) slots.push(...model.openSlots(state));
+      const span = (Math.max(...slots) - Math.min(...slots) + 1) * bay;
+      const aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1);
+      const vertical = Math.tan(camera.fov * Math.PI / 360);
+      const radius = Math.hypot(width / 2 + overhang, span / 2, ridge / 2);
+      return {
+        azimuth: .76, elevation: .65, distance: clamp(radius / (vertical * Math.min(aspect, 1)) + 3, 4, 300),
+        x: width / 2, y: ridge * .40, z: (Math.min(...slots) + Math.max(...slots) + 1) * bay / 2,
+      };
+    }
+
+    function positionPlanCamera(aspect, canvasHeight) {
+      const z = (drawing.slot + .5) * bay;
+      const span = Math.max((width + 1) / aspect, bay + 3.8);
+      planScale = span / canvasHeight;
+      const height = span / (2 * Math.tan(camera.fov * Math.PI / 360));
+      if (camera.aspect !== aspect) {
+        camera.aspect = aspect;
+        camera.updateProjectionMatrix();
+      }
+      camera.up.set(0, 0, -1);
+      camera.position.set(width / 2, height, z);
+      camera.lookAt(width / 2, 0, z);
+    }
+
+    function draw(timestamp = performance.now()) {
+      raf = 0;
+      if (!contextAvailable || !canvas.clientWidth || !canvas.clientHeight) return;
+      const aspect = canvas.clientWidth / canvas.clientHeight;
+      if (camera.aspect !== aspect || renderer.domElement.width !== Math.floor(canvas.clientWidth * renderer.getPixelRatio()) ||
+          renderer.domElement.height !== Math.floor(canvas.clientHeight * renderer.getPixelRatio())) {
+        renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+        camera.aspect = aspect;
+        camera.updateProjectionMatrix();
+      }
+      if (drawing) {
+        positionPlanCamera(aspect, canvas.clientHeight);
+      } else if (walker) {
+        camera.up.set(0, 1, 0);
+        if (movement.size) {
+          const pressed = new Set(movement.values());
+          const across = Number(pressed.has("right")) - Number(pressed.has("left"));
+          const forward = Number(pressed.has("forward")) - Number(pressed.has("back"));
+          const elapsed = lastFrame ? (timestamp - lastFrame) / 1000 : 0;
+          Object.assign(walker, model.walkStep(walker, across, forward, walker.yaw, elapsed, walkObstacles));
+          lastFrame = timestamp;
+        }
+        const { x, z, yaw, pitch } = walker;
+        const y = model.walking.eye;
+        camera.position.set(x, y, z);
+        camera.lookAt(x + Math.sin(yaw) * Math.cos(pitch), y + Math.sin(pitch), z - Math.cos(yaw) * Math.cos(pitch));
+      } else {
+        camera.up.set(0, 1, 0);
+        const { azimuth, elevation, distance, x, y, z } = view;
+        const horizontal = distance * Math.cos(elevation);
+        camera.position.set(x + horizontal * Math.sin(azimuth), y + distance * Math.sin(elevation), z + horizontal * Math.cos(azimuth));
+        camera.lookAt(x, y, z);
+      }
+      grid.visible = !walker;
+      terrain.visible = Boolean(walker);
+      const distance = walker ? 18 : view.distance;
+      world.fog.near = Math.max(45, distance * 1.35);
+      world.fog.far = Math.max(185, distance * 2.15);
+      renderer.render(world, camera);
+      if (walker && movement.size) request();
+    }
+
+    function request() {
+      if (!raf && contextAvailable) raf = requestAnimationFrame(draw);
+    }
+
+    let cameraSave;
+    function changed() {
+      state = { ...state, camera: { ...view } };
+      clearTimeout(cameraSave);
+      cameraSave = setTimeout(save, 220);
+      request();
+    }
+
+    function fit(includeOpen = false) {
+      const framed = fitted(includeOpen);
+      // Keep the user's angle when the scene is reframed.
+      view = { ...framed, azimuth: view.azimuth, elevation: view.elevation };
+      changed();
+    }
+
+    function reset() {
+      view = fitted();
+      request();
+    }
+
+    function restoreCamera() {
+      clearTimeout(cameraSave);
+      cameraSave = undefined;
+      view = state.camera ?? fitted();
+      request();
+    }
+
+    function centerSelected() {
+      if (walker) return;
+      view = { ...view, x: width / 2, z: (state.selected + .5) * bay, y: ridge * .4 };
+      changed();
+    }
+
+    function orbit(x, y) {
+      view.azimuth = azimuthWrap(view.azimuth - x);
+      view.elevation = clamp(view.elevation + y, .12, 1.52);
+      changed();
+    }
+
+    function zoom(factor) {
+      view.distance = clamp(view.distance * factor, 4, 300);
+      changed();
+    }
+
+    function pan(x, y) {
+      const scale = view.distance / Math.max(canvas.clientHeight, 1);
+      view.x = clamp(view.x + scale * (-x * Math.cos(view.azimuth) + y * Math.sin(view.azimuth)), -200, 200);
+      view.z = clamp(view.z + scale * (x * Math.sin(view.azimuth) + y * Math.cos(view.azimuth)), -200, 200);
+      changed();
+    }
+
+    function walkingUi() {
+      const active = Boolean(walker);
+      camera.fov = active ? 64 : 43;
+      camera.updateProjectionMatrix();
+      canvas.parentElement.classList.toggle("is-walking", active);
+      $("walk-toggle").textContent = active ? "Vista general" : "Caminar";
+      $("walk-toggle").setAttribute("aria-pressed", String(active));
+      $("orbit-controls").hidden = active;
+      $("walk-controls").hidden = !active;
+      $("camera-help").textContent = active ? "WASD o flechas para caminar · arrastrá para mirar" : "Arrastrá para girar · rueda o pellizco para acercar";
+      canvas.setAttribute("aria-label", active ?
+        "Recorrido a pie. Usá WASD o las flechas para caminar, Q y E para mirar y Escape para volver a la vista general." :
+        "Modelo tridimensional. Usá las flechas para girar y más o menos para acercar o alejar.");
+      request();
+    }
+
+    function startWalk() {
+      if (!contextAvailable || state.stage < model.lastStage) return;
+      const middle = (state.modules[0].slot + state.modules.at(-1).slot) / 2;
+      const towardEnd = state.selected <= middle;
+      const start = state.selected * bay;
+      const preferred = { x: model.corridor.center, z: start + (towardEnd ? .65 : bay - .65) };
+      const candidates = [preferred];
+      for (const z of [preferred.z, start + .65, start + 1.3, start + 2, start + 2.7, start + 3.35]) {
+        for (const x of [7, 6.5, 5.5, 4.5, 3.5, 2.5, 1.5, .55, 8.6]) candidates.push({ x, z });
+      }
+      const position = candidates.find(point => !model.blocked(point.x, point.z, walkObstacles)) ?? { x: 9.2, z: preferred.z };
+      walker = {
+        ...position,
+        yaw: towardEnd ? Math.PI : 0,
+        pitch: 0,
+      };
+      hoverSlot = null;
+      canvas.style.cursor = "";
+      stopMoving();
+      drawMarks();
+      walkingUi();
+    }
+
+    function endWalk() {
+      if (!walker) return false;
+      walker = null;
+      stopMoving();
+      walkingUi();
+      return true;
+    }
+
+    function stopMoving() {
+      movement.clear();
+      lastFrame = 0;
+    }
+
+    function stopInput(key) {
+      movement.delete(key);
+      if (!movement.size) lastFrame = 0;
+    }
+
+    function look(dx, dy) {
+      walker.yaw = azimuthWrap(walker.yaw + dx);
+      walker.pitch = clamp(walker.pitch + dy, -1.18, 1.18);
+      request();
+    }
+
+    const actions = {
+      left: () => orbit(-.23, 0), right: () => orbit(.23, 0), up: () => orbit(0, .17), down: () => orbit(0, -.17),
+      near: () => zoom(.82), far: () => zoom(1.22), fit: () => fit(pendingSlot !== null),
+    };
+    const keys = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", "+": "near", "=": "near", "-": "far", Home: "fit" };
+    const walkKeys = {
+      ArrowLeft: "left", ArrowRight: "right", ArrowUp: "forward", ArrowDown: "back",
+      KeyW: "forward", KeyA: "left", KeyS: "back", KeyD: "right",
+    };
+    for (const button of cameraButtons) button.addEventListener("click", () => actions[button.dataset.camera]());
+    canvas.addEventListener("keydown", event => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (drawing) {
+        const steps = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          if (!event.repeat) markPlanPoint(drawing.keyboard, true);
+        } else if (Object.hasOwn(steps, event.key)) {
+          event.preventDefault();
+          const [dx, dz] = steps[event.key];
+          const step = event.shiftKey ? .5 : .1;
+          const { x, z } = drawing.keyboard;
+          markPlanPoint({
+            x: clamp(x + dx * step, 0, width),
+            z: clamp(z + dz * step, drawing.slot * bay, (drawing.slot + 1) * bay),
+          }, false);
+        }
+        return;
+      }
+      if (walker) {
+        const key = Object.hasOwn(walkKeys, event.code) ? event.code : event.key;
+        if (Object.hasOwn(walkKeys, key)) {
+          event.preventDefault();
+          movement.set(key, walkKeys[key]);
+          request();
+        } else if (event.code === "KeyQ" || event.code === "KeyE") {
+          event.preventDefault();
+          look(event.code === "KeyQ" ? -.12 : .12, 0);
+        }
+        return;
+      }
+      if (!Object.hasOwn(keys, event.key)) return;
+      event.preventDefault();
+      actions[keys[event.key]]();
+    });
+    canvas.addEventListener("keyup", event => stopInput(Object.hasOwn(walkKeys, event.code) ? event.code : event.key));
+    canvas.addEventListener("blur", stopMoving);
+    window.addEventListener("blur", stopMoving);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) stopMoving();
+      else request();
+    });
+    for (const button of movementButtons) {
+      if (button.dataset.look) {
+        button.addEventListener("click", () => {
+          if (walker) look(Number(button.dataset.look) * .38, 0);
+        });
+        continue;
+      }
+      button.addEventListener("pointerdown", event => {
+        if (!walker || event.button !== 0) return;
+        event.preventDefault();
+        button.setPointerCapture(event.pointerId);
+        movement.set(event.pointerId, button.dataset.walk);
+        request();
+      });
+      for (const eventName of ["pointerup", "pointercancel", "lostpointercapture"]) {
+        button.addEventListener(eventName, event => stopInput(event.pointerId));
+      }
+      button.addEventListener("click", event => {
+        if (!walker || event.detail) return;
+        const direction = button.dataset.walk;
+        const across = Number(direction === "right") - Number(direction === "left");
+        const forward = Number(direction === "forward") - Number(direction === "back");
+        Object.assign(walker, model.walkStep(walker, across, forward, walker.yaw, .1, walkObstacles));
+        request();
+      });
+    }
+
+    function rayGround(event) {
+      if (!contextAvailable || walker || state.stage < model.lastStage) return null;
+      const bounds = canvas.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return null;
+      if (drawing) {
+        // The contextual toolbar can resize the canvas before ResizeObserver runs.
+        positionPlanCamera(bounds.width / bounds.height, bounds.height);
+        camera.updateMatrixWorld();
+      } else if (raf) {
+        cancelAnimationFrame(raf);
+        draw();
+      }
+      ray.setFromCamera(new T.Vector2((event.clientX - bounds.left) / bounds.width * 2 - 1, 1 - (event.clientY - bounds.top) / bounds.height * 2), camera);
+      return ray.ray.intersectPlane(floor, nextPoint);
+    }
+
+    function pick(event) {
+      const point = rayGround(event);
+      if (!point) return {};
+      const groundSlot = point.x >= 0 && point.x <= width ? Math.floor(point.z / bay) : null;
+      const hit = ray.intersectObjects(pickTargets.filter(target => target.visible), false)[0];
+      if (hit && hit.distance < ray.ray.origin.distanceTo(point)) {
+        return { module: hit.object.userData.slot };
+      }
+      if (model.openSlots(state).includes(groundSlot)) return { slot: groundSlot };
+      return state.modules.some(module => module.slot === groundSlot) ? { module: groundSlot } : {};
+    }
+
+    function layers() {
+      for (const target of solid.children) if (target.userData.planOccluder) target.visible = !drawing;
+      for (const target of pickTargets) {
+        const layer = target.userData.layer;
+        target.visible = !(drawing && target.userData.planOccluder) && (!layer || !(drawing || state.view[layer]));
+      }
+      request();
+    }
+
+    function planPointFromPointer(event, commit) {
+      const point = rayGround(event);
+      const radius = clamp(planScale * (event.pointerType === "touch" ? 15 : 11), .18, .42);
+      markPlanPoint(point, commit, radius);
+    }
+
+    function refreshMarks() {
+      drawMarks();
+      request();
+    }
+
+    const pointers = new Map();
+    let moved = false;
+    let pinchDistance = 0;
+    canvas.addEventListener("pointerdown", event => {
+      if (event.button !== 0 && event.button !== 2) return;
+      if (!pointers.size) moved = false;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY });
+      canvas.setPointerCapture(event.pointerId);
+      if (pointers.size === 2) {
+        const [first, second] = pointers.values();
+        pinchDistance = Math.hypot(first.x - second.x, first.y - second.y);
+        moved = true;
+      }
+    });
+    canvas.addEventListener("pointermove", event => {
+      const pointer = pointers.get(event.pointerId);
+      if (!pointer) {
+        if (walker) return;
+        if (drawing) {
+          planPointFromPointer(event, false);
+          return;
+        }
+        const { slot = null } = pick(event);
+        if (slot !== hoverSlot) {
+          hoverSlot = slot;
+          canvas.style.cursor = slot === null ? "" : "pointer";
+          drawMarks();
+          request();
+        }
+        return;
+      }
+      const x = event.clientX - pointer.x;
+      const y = event.clientY - pointer.y;
+      pointer.x = event.clientX;
+      pointer.y = event.clientY;
+      moved ||= Math.hypot(pointer.x - pointer.startX, pointer.y - pointer.startY) > (drawing && event.pointerType === "touch" ? 9 : 4);
+      if (drawing) return;
+      if (walker) {
+        if (moved && pointers.size === 1) look(x * .005, -y * .005);
+        return;
+      }
+      if (pointers.size === 2) {
+        const [first, second] = pointers.values();
+        const distance = Math.hypot(first.x - second.x, first.y - second.y);
+        if (distance > 5 && pinchDistance > 5) zoom(pinchDistance / distance);
+        pinchDistance = distance;
+      } else if (moved && pointers.size === 1) {
+        if (event.buttons === 2 || event.shiftKey) pan(x, y);
+        else orbit(x * .008, y * .008);
+      }
+    });
+    canvas.addEventListener("pointerup", event => {
+      if (!pointers.delete(event.pointerId) || walker || moved || event.button !== 0 || state.stage < model.lastStage) return;
+      if (drawing) {
+        planPointFromPointer(event, true);
+        return;
+      }
+      const { slot, module } = pick(event);
+      if (slot !== undefined) preview(slot);
+      else if (module !== undefined && pendingSlot === null) {
+        update(model.select(state, module), `${model.label(module)} seleccionado.`);
+      }
+    });
+    for (const name of ["pointercancel", "lostpointercapture"]) {
+      canvas.addEventListener(name, event => pointers.delete(event.pointerId));
+    }
+    canvas.addEventListener("pointerleave", () => {
+      if (hoverSlot === null) return;
+      hoverSlot = null;
+      canvas.style.cursor = "";
+      drawMarks();
+      request();
+    });
+    canvas.addEventListener("contextmenu", event => event.preventDefault());
+    canvas.addEventListener("wheel", event => {
+      event.preventDefault();
+      if (walker || drawing) return;
+      zoom(Math.exp(clamp(event.deltaY * (event.deltaMode === 0 ? .0014 : .035), -.4, .4)));
+    }, { passive: false });
+    const sizeObserver = new ResizeObserver(request);
+    sizeObserver.observe(canvas);
+    window.addEventListener("pagehide", () => {
+      if (cameraSave) save();
+    });
+    canvas.addEventListener("webglcontextlost", event => {
+      event.preventDefault();
+      contextAvailable = false;
+      cancelWallDrawing();
+      endWalk();
+
+      $("view-error").hidden = false;
+      $("walk-toggle").disabled = true;
+
+      renderLayers(state.stage === model.lastStage);
+      for (const button of cameraButtons) button.disabled = true;
+    });
+    canvas.addEventListener("webglcontextrestored", () => {
+      contextAvailable = true;
+      $("view-error").hidden = true;
+      $("walk-toggle").disabled = false;
+
+      renderLayers(state.stage === model.lastStage);
+      for (const button of cameraButtons) button.disabled = false;
+      request();
+    });
+
+    if (!view) reset();
+    return {
+      fit, restoreCamera, centerSelected, startWalk, endWalk, layers, refreshMarks, available: () => contextAvailable,
+      rebuild(pieces) {
+        clear(solid);
+        pickTargets.length = 0;
+        const bays = state.modules.length ? state.modules : [{ slot: 0 }];
+        const frameSlots = model.frames(bays);
+        for (const slot of frameSlots) addFrame(slot);
+        for (const module of bays) addBay(module);
+        for (const piece of pieces) {
+          if (piece.id) {
+            const group = new T.Group();
+            const { x, z, w, d, turns = 0 } = piece;
+            group.position.set(x, 0, z);
+            group.rotation.y = turns * Math.PI / 2;
+            solid.add(group);
+            objectParts({ ...piece, x: 0, z: 0, w: turns % 2 ? d : w, d: turns % 2 ? w : d }, group);
+            trackPicking(group.children, piece.slot);
+          } else {
+            const start = solid.children.length;
+            objectParts(piece);
+            trackPicking(solid.children.slice(start), Math.floor(piece.z / bay), "wallsHidden");
+          }
+        }
+        walkObstacles = model.obstacles([...model.supports(frameSlots), ...pieces]);
+        if (walker && model.blocked(walker.x, walker.z, walkObstacles)) startWalk();
+        drawMarks();
+        layers();
+      },
+    };
+  }
+
+  try {
+    scene = createScene();
+  } catch (error) {
+    console.warn("No se pudo iniciar la vista 3D del M01.", error);
+    canvas.hidden = true;
+    $("view-error").hidden = false;
+    $("camera-help").hidden = true;
+    for (const button of cameraButtons) button.disabled = true;
+  }
+  render();
+})();
