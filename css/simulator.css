@@ -335,8 +335,12 @@
 .compact-ui .sim-header .sim-view-tools {
   grid-column: 1 / -1;
   min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .25rem;
 }
-.compact-ui .sim-view-tools .sim-layers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .25rem; margin: 0; }
+.compact-ui .sim-view-tools .sim-layers { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .25rem; width: 100%; margin: 0; }
+.compact-ui .sim-view-tools #select-plan { grid-column: 3; }
 .compact-ui .sim-view-tools .sim-button { min-width: 0; padding: .35rem .2rem; font-size: .875rem; white-space: normal; line-height: 1.2; }
 .compact-ui #orbit-controls, .compact-ui #scene-areas { display: none; }
 .sim-build-tools .sim-button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }

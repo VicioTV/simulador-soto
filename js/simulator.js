@@ -1347,9 +1347,8 @@
       ["mobile-walls", $("draw-wall"), $("draw-mesh"), $("erase-wall")],
       ["mobile-openings", $("draw-door"), $("draw-window"), $("move-opening")],
       ["mobile-objects", $("add-object"), $("object-catalog")],
-      ["mobile-build-categories", $("select-plan")],
       ["mobile-build-undo", $("undo-module-delete"), $("module-removal-status")],
-      ["mobile-view-tools", $("view-layers")],
+      ["mobile-view-tools", $("view-layers"), $("select-plan")],
       ["mobile-walk", $("walk-toggle")],
       ["mobile-metrics", $("scene-metrics")],
     ];
