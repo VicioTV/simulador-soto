@@ -20,6 +20,11 @@
   const cameraButtons = [...document.querySelectorAll("[data-camera]")];
   const orbitHoldButtons = [...document.querySelectorAll("[data-orbit-hold]")];
   const movementButtons = [...document.querySelectorAll("[data-walk], [data-look]")];
+  for (const control of [...movementButtons, ...orbitHoldButtons, $("look-stick")]) {
+    for (const eventName of ["contextmenu", "selectstart", "dragstart"]) {
+      control.addEventListener(eventName, event => event.preventDefault());
+    }
+  }
   const number = (value, decimals = 0) => value.toLocaleString("es-AR", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
   const unitCount = count => `${count} ${count === 1 ? "módulo" : "módulos"}`;
   const stepText = [
@@ -1057,7 +1062,15 @@
     if (free) {
       const space = model.selectedSpace(state);
       const selected = state.modules.find(module => module.slot === state.selected);
-      $("module-select").replaceChildren(...state.modules.map(item => new Option(model.label(item.slot), item.slot)));
+      const typeCounts = new Map();
+      const typePositions = new Map();
+      for (const item of state.modules) typeCounts.set(item.type, (typeCounts.get(item.type) ?? 0) + 1);
+      $("module-select").replaceChildren(...state.modules.map(item => {
+        const position = (typePositions.get(item.type) ?? 0) + 1;
+        typePositions.set(item.type, position);
+        const name = `${model.types[item.type]}${typeCounts.get(item.type) > 1 ? ` ${position}` : ""}`;
+        return new Option(name, item.slot);
+      }));
       $("module-select").value = state.selected;
       $("module-type").value = selected.type;
       $("type-description").textContent = typeText[selected.type];
