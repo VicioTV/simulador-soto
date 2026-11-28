@@ -1324,6 +1324,7 @@
     scene?.endWalk();
     scene?.stopMoving();
     mobileView.hidden = false;
+    mobileView.scrollLeft = 0;
     canvas.parentElement.classList.add("has-view-tools");
     $("mobile-view").setAttribute("aria-expanded", "true");
   }

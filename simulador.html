@@ -6,16 +6,16 @@
   <meta name="color-scheme" content="dark">
   <title>Simulador 3D · Proyecto Soto</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="css/site.css?v=4431d66b4d90">
-  <link rel="stylesheet" href="css/simulator.css?v=4431d66b4d90">
-  <script src="assets/vendor/three-0.160.0.min.js?v=4431d66b4d90" defer></script>
-  <script src="js/simulator-model.js?v=4431d66b4d90" defer></script>
-  <script src="js/simulator-projects.js?v=4431d66b4d90" defer></script>
-  <script src="js/published-house.js?v=4431d66b4d90" defer></script>
-  <script src="js/cloud-projects.js?v=4431d66b4d90" defer></script>
-  <script src="js/walk-input.js?v=4431d66b4d90" defer></script>
+  <link rel="stylesheet" href="css/site.css?v=efc5f4ff3d3b">
+  <link rel="stylesheet" href="css/simulator.css?v=efc5f4ff3d3b">
+  <script src="assets/vendor/three-0.160.0.min.js?v=efc5f4ff3d3b" defer></script>
+  <script src="js/simulator-model.js?v=efc5f4ff3d3b" defer></script>
+  <script src="js/simulator-projects.js?v=efc5f4ff3d3b" defer></script>
+  <script src="js/published-house.js?v=efc5f4ff3d3b" defer></script>
+  <script src="js/cloud-projects.js?v=efc5f4ff3d3b" defer></script>
+  <script src="js/walk-input.js?v=efc5f4ff3d3b" defer></script>
   <script>window.SotoCloudApiOrigin="https://simulador-soto.rodriguez26lucas.chatgpt.site";</script>
-  <script src="js/simulator.js?v=4431d66b4d90" defer></script>
+  <script src="js/simulator.js?v=efc5f4ff3d3b" defer></script>
 </head>
 <body class="simulator">
   <header class="sim-header">
@@ -23,6 +23,12 @@
     <span class="sim-dimensions">M01 · 8 × 4&nbsp;m</span>
     <span id="mobile-cloud" class="sim-mobile-cloud" hidden></span>
     <div id="mobile-metrics" class="sim-mobile-metrics"></div>
+    <section id="mobile-view-tools" class="sim-inline-tools sim-view-tools" aria-label="Controles de vista" hidden>
+      <div class="sim-inline-header">
+        <button class="sim-button sim-inline-close" id="mobile-view-close" type="button" aria-label="Cerrar Ver" title="Cerrar Ver">×</button>
+        <div id="mobile-view-layers"></div>
+      </div>
+    </section>
   </header>
   <main class="sim-main">
     <aside class="sim-panel" aria-label="Construcción de módulos">
@@ -232,12 +238,6 @@
         <div id="mobile-openings" class="sim-tool-rail" hidden></div>
         <div id="mobile-objects" hidden></div>
         <p id="mobile-draw-status" class="sim-editor-note" role="status"></p>
-      </section>
-      <section id="mobile-view-tools" class="sim-inline-tools sim-view-tools" aria-label="Controles de vista" hidden>
-        <div class="sim-inline-header">
-          <button class="sim-button sim-inline-close" id="mobile-view-close" type="button" aria-label="Cerrar Ver" title="Cerrar Ver">×</button>
-          <div id="mobile-view-layers"></div>
-        </div>
       </section>
     </section>
   </main>
