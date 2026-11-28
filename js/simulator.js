@@ -1259,7 +1259,7 @@
 
     if (pendingSlot !== null) cancelPlacement();
     scene.startWalk();
-    if (!compactMedia.matches) canvas.focus({ preventScroll: true });
+    canvas.focus({ preventScroll: true });
   });
 
   function changeView(view) {
@@ -1286,6 +1286,7 @@
 
   function showMobileSheet(pane) {
     if (!compactMedia.matches) return;
+    scene?.stopMoving();
     mobileOpener?.setAttribute("aria-expanded", "false");
     mobileOpener = $(`mobile-${pane}`);
     mobilePane = pane;
@@ -1338,6 +1339,7 @@
 
     function layout() {
       const compact = compactMedia.matches;
+      scene?.stopMoving();
       closeMobileSheet(canvas, true);
       document.body.classList.toggle("compact-ui", compact);
       $("mobile-dock").hidden = !compact;
@@ -1374,6 +1376,7 @@
       closeMobileSheet();
     });
     compactMedia.addEventListener("change", layout);
+    matchMedia("(orientation: portrait)").addEventListener("change", () => scene?.stopMoving());
     layout();
     if (compactMedia.matches && state.stage < model.lastStage) showMobileSheet("project");
   }
@@ -1884,6 +1887,9 @@
     let planScale = .025;
     let lastFrame = 0;
     const movement = new Map();
+    const stick = window.SotoWalkInput.joystick();
+    const stickControl = $("walk-stick");
+    const stickKnob = stickControl.firstElementChild;
     const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
     const azimuthWrap = azimuth => Math.atan2(Math.sin(azimuth), Math.cos(azimuth));
 
@@ -1925,18 +1931,20 @@
         camera.aspect = aspect;
         camera.updateProjectionMatrix();
       }
+      let moving = false;
       if (drawing) {
         positionPlanCamera(aspect, canvas.clientHeight);
       } else if (walker) {
         camera.up.set(0, 1, 0);
-        if (movement.size) {
-          const pressed = new Set(movement.values());
-          const across = Number(pressed.has("right")) - Number(pressed.has("left"));
-          const forward = Number(pressed.has("forward")) - Number(pressed.has("back"));
+        const pressed = new Set(movement.values());
+        const across = stick.value.across + Number(pressed.has("right")) - Number(pressed.has("left"));
+        const forward = stick.value.forward + Number(pressed.has("forward")) - Number(pressed.has("back"));
+        moving = Boolean(across || forward);
+        if (moving) {
           const elapsed = lastFrame ? (timestamp - lastFrame) / 1000 : 0;
           Object.assign(walker, model.walkStep(walker, across, forward, walker.yaw, elapsed, walkObstacles));
           lastFrame = timestamp;
-        }
+        } else lastFrame = 0;
         const { x, z, yaw, pitch } = walker;
         const y = model.walking.eye;
         camera.position.set(x, y, z);
@@ -1954,7 +1962,7 @@
       world.fog.near = Math.max(45, distance * 1.35);
       world.fog.far = Math.max(185, distance * 2.15);
       renderer.render(world, camera);
-      if (walker && movement.size) request();
+      if (moving) request();
     }
 
     function request() {
@@ -2063,11 +2071,45 @@
     function stopMoving() {
       movement.clear();
       lastFrame = 0;
+      const pointer = stick.reset();
+      paintStick();
+      if (pointer !== null && stickControl.hasPointerCapture(pointer)) stickControl.releasePointerCapture(pointer);
     }
 
     function stopInput(key) {
       movement.delete(key);
-      if (!movement.size) lastFrame = 0;
+      if (!movement.size && !stick.value.across && !stick.value.forward) lastFrame = 0;
+    }
+
+    function paintStick() {
+      stickKnob.style.setProperty("--stick-x", `${stick.value.x}px`);
+      stickKnob.style.setProperty("--stick-y", `${stick.value.y}px`);
+    }
+
+    function moveStick(event) {
+      const bounds = stickControl.getBoundingClientRect();
+      const radius = (bounds.width - stickKnob.offsetWidth) / 2 - 2;
+      if (!stick.move(event.pointerId, event.clientX - bounds.left - bounds.width / 2,
+        event.clientY - bounds.top - bounds.height / 2, radius)) return;
+      paintStick();
+      if (stick.value.across || stick.value.forward) request();
+      else if (!movement.size) lastFrame = 0;
+    }
+
+    stickControl.addEventListener("pointerdown", event => {
+      if (!walker || !compactMedia.matches || event.button !== 0) return;
+      event.preventDefault();
+      if (!stick.begin(event.pointerId)) return;
+      stickControl.setPointerCapture(event.pointerId);
+      moveStick(event);
+    });
+    stickControl.addEventListener("pointermove", moveStick);
+    for (const eventName of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      stickControl.addEventListener(eventName, event => {
+        if (!stick.release(event.pointerId)) return;
+        paintStick();
+        if (!movement.size) lastFrame = 0;
+      });
     }
 
     function look(dx, dy) {
@@ -2086,7 +2128,7 @@
       KeyW: "forward", KeyA: "left", KeyS: "back", KeyD: "right",
     };
     for (const button of cameraButtons) button.addEventListener("click", () => actions[button.dataset.camera]());
-    canvas.addEventListener("keydown", event => {
+    function handleCameraKey(event) {
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       if (drawing) {
         const steps = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -2120,9 +2162,12 @@
       if (!Object.hasOwn(keys, event.key)) return;
       event.preventDefault();
       actions[keys[event.key]]();
-    });
-    canvas.addEventListener("keyup", event => stopInput(Object.hasOwn(walkKeys, event.code) ? event.code : event.key));
-    canvas.addEventListener("blur", stopMoving);
+    }
+    for (const target of [canvas, stickControl]) {
+      target.addEventListener("keydown", handleCameraKey);
+      target.addEventListener("keyup", event => stopInput(Object.hasOwn(walkKeys, event.code) ? event.code : event.key));
+      target.addEventListener("blur", stopMoving);
+    }
     window.addEventListener("blur", stopMoving);
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) stopMoving();
@@ -2208,6 +2253,7 @@
     let pinchDistance = 0;
     canvas.addEventListener("pointerdown", event => {
       if (event.button !== 0 && event.button !== 2) return;
+      if (walker) event.preventDefault();
       if (!pointers.size) moved = false;
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY });
       canvas.setPointerCapture(event.pointerId);
@@ -2311,7 +2357,7 @@
 
     if (!view) reset();
     return {
-      fit, restoreCamera, centerSelected, startWalk, endWalk, layers, refreshMarks, available: () => contextAvailable,
+      fit, restoreCamera, centerSelected, startWalk, endWalk, stopMoving, layers, refreshMarks, available: () => contextAvailable,
       rebuild(pieces) {
         clear(solid);
         pickTargets.length = 0;

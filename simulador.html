@@ -6,15 +6,16 @@
   <meta name="color-scheme" content="dark">
   <title>Simulador 3D · Proyecto Soto</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="css/site.css?v=0f22877d7886">
-  <link rel="stylesheet" href="css/simulator.css?v=0f22877d7886">
-  <script src="assets/vendor/three-0.160.0.min.js?v=0f22877d7886" defer></script>
-  <script src="js/simulator-model.js?v=0f22877d7886" defer></script>
-  <script src="js/simulator-projects.js?v=0f22877d7886" defer></script>
-  <script src="js/published-house.js?v=0f22877d7886" defer></script>
-  <script src="js/cloud-projects.js?v=0f22877d7886" defer></script>
+  <link rel="stylesheet" href="css/site.css?v=8b155986d855">
+  <link rel="stylesheet" href="css/simulator.css?v=8b155986d855">
+  <script src="assets/vendor/three-0.160.0.min.js?v=8b155986d855" defer></script>
+  <script src="js/simulator-model.js?v=8b155986d855" defer></script>
+  <script src="js/simulator-projects.js?v=8b155986d855" defer></script>
+  <script src="js/published-house.js?v=8b155986d855" defer></script>
+  <script src="js/cloud-projects.js?v=8b155986d855" defer></script>
+  <script src="js/walk-input.js?v=8b155986d855" defer></script>
   <script>window.SotoCloudApiOrigin="https://simulador-soto.rodriguez26lucas.chatgpt.site";</script>
-  <script src="js/simulator.js?v=0f22877d7886" defer></script>
+  <script src="js/simulator.js?v=8b155986d855" defer></script>
 </head>
 <body class="simulator">
   <header class="sim-header">
@@ -177,6 +178,9 @@
         </div>
       </div>
       <p id="view-error" class="sim-view-error" role="status" hidden>La vista 3D requiere WebGL. Podés seguir con los controles de construcción.</p>
+      <div id="walk-stick" class="sim-walk-stick" role="group" tabindex="0" aria-label="Joystick de movimiento">
+        <span aria-hidden="true"></span>
+      </div>
       <div class="sim-viewport-tools">
         <p id="camera-help">Arrastrá para girar · rueda o pellizco para acercar</p>
         <div class="sim-camera" id="orbit-controls" role="group" aria-label="Controles de cámara">
