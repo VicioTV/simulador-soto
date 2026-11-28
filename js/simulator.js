@@ -1961,7 +1961,7 @@
           const horizontal = Number(pressed.has("right")) - Number(pressed.has("left"));
           const vertical = Number(pressed.has("up")) - Number(pressed.has("down"));
           moving = Boolean(horizontal || vertical);
-          if (moving && elapsed) orbit(horizontal * elapsed * 1.25, vertical * elapsed * .95);
+          if (moving && elapsed) moveGeneralCamera(horizontal, vertical, elapsed);
         }
         const { azimuth, elevation, distance, x, y, z } = view;
         const horizontal = distance * Math.cos(elevation);
@@ -2032,6 +2032,12 @@
       view.x = clamp(view.x + scale * (-x * Math.cos(view.azimuth) + y * Math.sin(view.azimuth)), -200, 200);
       view.z = clamp(view.z + scale * (x * Math.sin(view.azimuth) + y * Math.cos(view.azimuth)), -200, 200);
       changed();
+    }
+
+    function moveGeneralCamera(across, forward, elapsed) {
+      const length = Math.max(1, Math.hypot(across, forward));
+      const travel = canvas.clientHeight * .45 * elapsed / length;
+      pan(-across * travel, -forward * travel);
     }
 
     function walkingUi() {
@@ -2158,7 +2164,8 @@
     };
     for (const button of cameraButtons) button.addEventListener("click", () => actions[button.dataset.camera]());
     for (const button of orbitHoldButtons) {
-      const tap = actions[button.dataset.orbitHold];
+      const direction = { left: [-1, 0], right: [1, 0], up: [0, 1], down: [0, -1] }[button.dataset.orbitHold];
+      const tap = () => moveGeneralCamera(...direction, .12);
       button.addEventListener("pointerdown", event => {
         if (!contextAvailable || !compactMedia.matches || walker || drawing || event.button !== 0) return;
         event.preventDefault();
