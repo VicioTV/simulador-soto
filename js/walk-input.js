@@ -50,7 +50,7 @@
 
   function lookStep(orientation, { across, forward }, seconds) {
     const elapsed = Math.max(0, Math.min(.1, seconds));
-    return lookBy(orientation, across * 1.65 * elapsed, forward * 1.25 * elapsed);
+    return lookBy(orientation, across * .85 * elapsed, forward * .65 * elapsed);
   }
 
   const api = { stickVector, joystick, lookBy, lookStep };

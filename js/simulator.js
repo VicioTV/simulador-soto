@@ -632,6 +632,7 @@
     $("draw-tools").hidden = !canDraw;
     for (const button of buildCategories) button.disabled = button.dataset.buildCategory !== "modules" && !canDraw;
     $("select-plan").disabled = !canDraw;
+    $("module-select").disabled = !free || pendingSlot !== null;
     $("view-layers").hidden = !compactMedia.matches && (!free || !scene?.available() || Boolean(drawing));
     for (const id of ["toggle-interiors", "toggle-walls", "toggle-roof"]) $(id).disabled = !free || !scene?.available() || Boolean(drawing);
     const interiors = state.view.wallsHidden && state.view.roofHidden;
@@ -1348,7 +1349,7 @@
       ["mobile-openings", $("draw-door"), $("draw-window"), $("move-opening")],
       ["mobile-objects", $("add-object"), $("object-catalog")],
       ["mobile-build-undo", $("undo-module-delete"), $("module-removal-status")],
-      ["mobile-view-tools", $("view-layers"), $("select-plan")],
+      ["mobile-view-tools", $("view-layers"), $("module-picker"), $("select-plan")],
       ["mobile-walk", $("walk-toggle")],
       ["mobile-metrics", $("scene-metrics")],
     ];
@@ -1929,7 +1930,6 @@
     const orbitInputs = new Map();
     const releaseEvents = ["pointerup", "pointercancel", "lostpointercapture"];
     const { joystick, lookBy, lookStep } = window.SotoWalkInput;
-    const walkStick = bindStick($("walk-stick"));
     const lookStick = bindStick($("look-stick"));
     const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
     const azimuthWrap = azimuth => Math.atan2(Math.sin(azimuth), Math.cos(azimuth));
@@ -1979,8 +1979,8 @@
       } else if (walker) {
         camera.up.set(0, 1, 0);
         const pressed = new Set(movement.values());
-        const across = walkStick.value.across + Number(pressed.has("right")) - Number(pressed.has("left"));
-        const forward = walkStick.value.forward + Number(pressed.has("forward")) - Number(pressed.has("back"));
+        const across = Number(pressed.has("right")) - Number(pressed.has("left"));
+        const forward = Number(pressed.has("forward")) - Number(pressed.has("back"));
         const turning = Boolean(lookStick.value.across || lookStick.value.forward);
         moving = Boolean(across || forward || turning);
         if (turning) Object.assign(walker, lookStep(walker, lookStick.value, elapsed));
@@ -2079,7 +2079,7 @@
 
     function walkingUi() {
       const active = Boolean(walker);
-      camera.fov = active ? 64 : 43;
+      camera.fov = active ? 80 : 43;
       camera.updateProjectionMatrix();
       canvas.parentElement.classList.toggle("is-walking", active);
       $("walk-toggle").textContent = active ? compactMedia.matches ? "Salir" : "Vista general" : "Caminar";
@@ -2127,7 +2127,6 @@
     function stopMoving() {
       movement.clear();
       lastFrame = 0;
-      walkStick.resetControl();
       lookStick.resetControl();
       const captured = [...orbitInputs];
       orbitInputs.clear();
@@ -2142,7 +2141,7 @@
     }
 
     function resetClockIfIdle() {
-      if (!movement.size && !orbitInputs.size && ![walkStick, lookStick].some(({ value }) => value.across || value.forward)) lastFrame = 0;
+      if (!movement.size && !orbitInputs.size && !lookStick.value.across && !lookStick.value.forward) lastFrame = 0;
     }
 
     function bindStick(control) {
@@ -2253,7 +2252,7 @@
       event.preventDefault();
       actions[keys[event.key]]();
     }
-    for (const target of [canvas, walkStick.control, lookStick.control]) {
+    for (const target of [canvas, lookStick.control]) {
       target.addEventListener("keydown", handleCameraKey);
       target.addEventListener("keyup", event => stopInput(Object.hasOwn(walkKeys, event.code) ? event.code : event.key));
       target.addEventListener("blur", stopMoving);

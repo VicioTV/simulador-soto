@@ -341,6 +341,9 @@
 }
 .compact-ui .sim-view-tools .sim-layers { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .25rem; width: 100%; margin: 0; }
 .compact-ui .sim-view-tools #select-plan { grid-column: 3; }
+.compact-ui .sim-view-tools #module-picker { grid-column: 1 / span 2; min-width: 0; }
+.compact-ui .sim-view-tools #module-picker label { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.compact-ui .sim-view-tools #module-select { width: 100%; height: 44px; font-size: 1rem; }
 .compact-ui .sim-view-tools .sim-button { min-width: 0; padding: .35rem .2rem; font-size: .875rem; white-space: normal; line-height: 1.2; }
 .compact-ui #orbit-controls, .compact-ui #scene-areas { display: none; }
 .sim-build-tools .sim-button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
@@ -352,6 +355,7 @@
 .sim-build-tools .sim-status { color: var(--error); }
 .sim-build-tools .sim-module-selectors { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem; }
 .sim-build-tools .sim-module-selectors > div { min-width: 0; }
+.sim-build-tools .sim-module-selectors > div:only-child { grid-column: 1 / -1; }
 .sim-build-tools label { font-size: .875rem; }
 .sim-build-tools select {
   width: 100%;
@@ -429,6 +433,23 @@
   inset-inline: max(.5rem, env(safe-area-inset-left)) max(.5rem, env(safe-area-inset-right));
 }
 .compact-ui #walk-controls { display: none; }
+.compact-ui .sim-view.is-walking #walk-controls {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  display: grid;
+  grid-template-areas: ". forward ." "left . right" ". back .";
+  grid-template-columns: repeat(3, 44px);
+  grid-template-rows: repeat(3, 44px);
+  gap: .12rem;
+  pointer-events: auto;
+}
+.compact-ui #walk-controls [data-look] { display: none; }
+.compact-ui #walk-controls .sim-button { padding: 0; background: #171b19ed; font-size: 1.15rem; }
+.compact-ui #walk-controls [data-walk="forward"] { grid-area: forward; }
+.compact-ui #walk-controls [data-walk="back"] { grid-area: back; }
+.compact-ui #walk-controls [data-walk="left"] { grid-area: left; }
+.compact-ui #walk-controls [data-walk="right"] { grid-area: right; }
 .compact-ui .sim-view.is-walking .sim-walk-stick {
   position: absolute;
   z-index: 1;
@@ -445,7 +466,6 @@
   user-select: none;
   cursor: grab;
 }
-#walk-stick { left: max(.5rem, calc(16.6667% - 48px), env(safe-area-inset-left)); }
 #look-stick { right: max(.5rem, calc(16.6667% - 48px), env(safe-area-inset-right)); }
 .sim-walk-stick span {
   width: 36px;

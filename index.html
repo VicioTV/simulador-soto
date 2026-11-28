@@ -6,16 +6,16 @@
   <meta name="color-scheme" content="dark">
   <title>Simulador 3D · Proyecto Soto</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="css/site.css?v=dd26717804d1">
-  <link rel="stylesheet" href="css/simulator.css?v=dd26717804d1">
-  <script src="assets/vendor/three-0.160.0.min.js?v=dd26717804d1" defer></script>
-  <script src="js/simulator-model.js?v=dd26717804d1" defer></script>
-  <script src="js/simulator-projects.js?v=dd26717804d1" defer></script>
-  <script src="js/published-house.js?v=dd26717804d1" defer></script>
-  <script src="js/cloud-projects.js?v=dd26717804d1" defer></script>
-  <script src="js/walk-input.js?v=dd26717804d1" defer></script>
+  <link rel="stylesheet" href="css/site.css?v=6551edf29824">
+  <link rel="stylesheet" href="css/simulator.css?v=6551edf29824">
+  <script src="assets/vendor/three-0.160.0.min.js?v=6551edf29824" defer></script>
+  <script src="js/simulator-model.js?v=6551edf29824" defer></script>
+  <script src="js/simulator-projects.js?v=6551edf29824" defer></script>
+  <script src="js/published-house.js?v=6551edf29824" defer></script>
+  <script src="js/cloud-projects.js?v=6551edf29824" defer></script>
+  <script src="js/walk-input.js?v=6551edf29824" defer></script>
   <script>window.SotoCloudApiOrigin="https://simulador-soto.rodriguez26lucas.chatgpt.site";</script>
-  <script src="js/simulator.js?v=dd26717804d1" defer></script>
+  <script src="js/simulator.js?v=6551edf29824" defer></script>
 </head>
 <body class="simulator">
   <header class="sim-header">
@@ -94,7 +94,7 @@
         <p class="sim-eyebrow">Modo libre</p>
         <h2 id="free-title" tabindex="-1">Ampliar el M01</h2>
         <div class="sim-module-selectors">
-          <div>
+          <div id="module-picker">
             <label for="module-select">Módulo seleccionado</label>
             <select class="sim-button" id="module-select"></select>
           </div>
@@ -153,7 +153,7 @@
             <button class="sim-button" id="draw-door" type="button" aria-pressed="false">Puerta</button>
             <button class="sim-button" id="draw-window" type="button" aria-pressed="false">Ventana</button>
             <button class="sim-button" id="move-opening" type="button" aria-pressed="false">Mover abertura</button>
-            <button class="sim-button" id="select-plan" type="button" aria-pressed="false">Seleccionar</button>
+            <button class="sim-button" id="select-plan" type="button" aria-pressed="false">Editar</button>
             <button class="sim-button" id="erase-wall" type="button" aria-pressed="false">Borrar pared</button>
             <button class="sim-button" id="add-object" type="button" aria-pressed="false">Añadir objeto</button>
             <button class="sim-button sim-primary" id="finish-plan" type="button" hidden>Terminar</button>
@@ -186,9 +186,6 @@
         </div>
       </div>
       <p id="view-error" class="sim-view-error" role="status" hidden>La vista 3D requiere WebGL. Podés seguir con los controles de construcción.</p>
-      <div id="walk-stick" class="sim-walk-stick" role="group" tabindex="0" aria-label="Joystick de movimiento">
-        <span aria-hidden="true"></span>
-      </div>
       <div id="look-stick" class="sim-walk-stick" role="group" tabindex="0" aria-label="Joystick de mirada">
         <span aria-hidden="true"></span>
       </div>
