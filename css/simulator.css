@@ -182,7 +182,7 @@
 .sim-walk-toggle { pointer-events: auto; white-space: nowrap; }
 .sim-view.is-walking canvas { cursor: move; }
 #walk-controls .sim-button { touch-action: none; }
-.sim-walk-stick { display: none; }
+.sim-walk-stick, .sim-orbit-pad { display: none; }
 .sim-view-error { position: absolute; top: 48%; inset-inline: 1rem; max-width: 35rem; margin: auto; padding: 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: .35rem; color: var(--text); }
 
 @media (max-width: 800px) {
@@ -346,7 +346,6 @@
 .compact-ui .sim-view.is-walking .sim-walk-stick {
   position: absolute;
   z-index: 1;
-  right: max(.5rem, calc(12.5% - 48px), env(safe-area-inset-right));
   bottom: .65rem;
   display: grid;
   place-items: center;
@@ -360,6 +359,8 @@
   user-select: none;
   cursor: grab;
 }
+#walk-stick { left: max(.5rem, calc(12.5% - 48px), env(safe-area-inset-left)); }
+#look-stick { right: max(.5rem, calc(12.5% - 48px), env(safe-area-inset-right)); }
 .sim-walk-stick span {
   width: 36px;
   height: 36px;
@@ -371,3 +372,26 @@
   transform: translate(var(--stick-x, 0px), var(--stick-y, 0px));
 }
 .sim-walk-stick:active { cursor: grabbing; }
+.compact-ui .sim-view:not(.is-walking, .is-drawing) .sim-orbit-pad {
+  position: absolute;
+  z-index: 1;
+  right: max(.45rem, calc(12.5% - 69px), env(safe-area-inset-right));
+  bottom: .65rem;
+  display: grid;
+  grid-template-areas: ". up ." "left . right" ". down .";
+  grid-template-columns: repeat(3, 44px);
+  grid-template-rows: repeat(3, 44px);
+  gap: .12rem;
+}
+.sim-orbit-pad .sim-button {
+  padding: 0;
+  background: #171b19ed;
+  touch-action: none;
+  user-select: none;
+  font-size: 1.15rem;
+}
+.sim-orbit-pad .sim-button:active { border-color: var(--accent); color: var(--accent); }
+[data-orbit-hold="up"] { grid-area: up; }
+[data-orbit-hold="left"] { grid-area: left; }
+[data-orbit-hold="right"] { grid-area: right; }
+[data-orbit-hold="down"] { grid-area: down; }

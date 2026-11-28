@@ -43,7 +43,17 @@
     };
   }
 
-  const api = { stickVector, joystick };
+  function lookBy({ yaw, pitch }, dx, dy) {
+    const heading = yaw + dx;
+    return { yaw: Math.atan2(Math.sin(heading), Math.cos(heading)), pitch: Math.max(-1.18, Math.min(1.18, pitch + dy)) };
+  }
+
+  function lookStep(orientation, { across, forward }, seconds) {
+    const elapsed = Math.max(0, Math.min(.1, seconds));
+    return lookBy(orientation, across * 1.65 * elapsed, forward * 1.25 * elapsed);
+  }
+
+  const api = { stickVector, joystick, lookBy, lookStep };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else window.SotoWalkInput = api;
 })();

@@ -15,6 +15,7 @@
   let mobilePane;
   let mobileOpener;
   const cameraButtons = [...document.querySelectorAll("[data-camera]")];
+  const orbitHoldButtons = [...document.querySelectorAll("[data-orbit-hold]")];
   const movementButtons = [...document.querySelectorAll("[data-walk], [data-look]")];
   const number = (value, decimals = 0) => value.toLocaleString("es-AR", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
   const unitCount = count => `${count} ${count === 1 ? "módulo" : "módulos"}`;
@@ -681,6 +682,7 @@
   }
 
   function drawingUi(active) {
+    if (active) scene?.stopMoving();
     const mode = drawing?.mode;
     const newWall = partitionMode(mode) && !drawing.partitionId && !drawing.copy;
     for (const [action, button] of Object.entries(planButtons)) $(button).setAttribute("aria-pressed", String(mode === action && (!partitionMode(action) || newWall)));
@@ -1887,9 +1889,11 @@
     let planScale = .025;
     let lastFrame = 0;
     const movement = new Map();
-    const stick = window.SotoWalkInput.joystick();
-    const stickControl = $("walk-stick");
-    const stickKnob = stickControl.firstElementChild;
+    const orbitInputs = new Map();
+    const releaseEvents = ["pointerup", "pointercancel", "lostpointercapture"];
+    const { joystick, lookBy, lookStep } = window.SotoWalkInput;
+    const walkStick = bindStick($("walk-stick"));
+    const lookStick = bindStick($("look-stick"));
     const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
     const azimuthWrap = azimuth => Math.atan2(Math.sin(azimuth), Math.cos(azimuth));
 
@@ -1932,25 +1936,33 @@
         camera.updateProjectionMatrix();
       }
       let moving = false;
+      const elapsed = lastFrame ? clamp((timestamp - lastFrame) / 1000, 0, .1) : 0;
       if (drawing) {
         positionPlanCamera(aspect, canvas.clientHeight);
       } else if (walker) {
         camera.up.set(0, 1, 0);
         const pressed = new Set(movement.values());
-        const across = stick.value.across + Number(pressed.has("right")) - Number(pressed.has("left"));
-        const forward = stick.value.forward + Number(pressed.has("forward")) - Number(pressed.has("back"));
-        moving = Boolean(across || forward);
-        if (moving) {
-          const elapsed = lastFrame ? (timestamp - lastFrame) / 1000 : 0;
+        const across = walkStick.value.across + Number(pressed.has("right")) - Number(pressed.has("left"));
+        const forward = walkStick.value.forward + Number(pressed.has("forward")) - Number(pressed.has("back"));
+        const turning = Boolean(lookStick.value.across || lookStick.value.forward);
+        moving = Boolean(across || forward || turning);
+        if (turning) Object.assign(walker, lookStep(walker, lookStick.value, elapsed));
+        if (across || forward) {
           Object.assign(walker, model.walkStep(walker, across, forward, walker.yaw, elapsed, walkObstacles));
-          lastFrame = timestamp;
-        } else lastFrame = 0;
+        }
         const { x, z, yaw, pitch } = walker;
         const y = model.walking.eye;
         camera.position.set(x, y, z);
         camera.lookAt(x + Math.sin(yaw) * Math.cos(pitch), y + Math.sin(pitch), z - Math.cos(yaw) * Math.cos(pitch));
       } else {
         camera.up.set(0, 1, 0);
+        if (orbitInputs.size) {
+          const pressed = new Set([...orbitInputs.values()].map(button => button.dataset.orbitHold));
+          const horizontal = Number(pressed.has("right")) - Number(pressed.has("left"));
+          const vertical = Number(pressed.has("up")) - Number(pressed.has("down"));
+          moving = Boolean(horizontal || vertical);
+          if (moving && elapsed) orbit(horizontal * elapsed * 1.25, vertical * elapsed * .95);
+        }
         const { azimuth, elevation, distance, x, y, z } = view;
         const horizontal = distance * Math.cos(elevation);
         camera.position.set(x + horizontal * Math.sin(azimuth), y + distance * Math.sin(elevation), z + horizontal * Math.cos(azimuth));
@@ -1962,6 +1974,7 @@
       world.fog.near = Math.max(45, distance * 1.35);
       world.fog.far = Math.max(185, distance * 2.15);
       renderer.render(world, camera);
+      lastFrame = moving ? timestamp : 0;
       if (moving) request();
     }
 
@@ -2071,50 +2084,66 @@
     function stopMoving() {
       movement.clear();
       lastFrame = 0;
-      const pointer = stick.reset();
-      paintStick();
-      if (pointer !== null && stickControl.hasPointerCapture(pointer)) stickControl.releasePointerCapture(pointer);
+      walkStick.resetControl();
+      lookStick.resetControl();
+      const captured = [...orbitInputs];
+      orbitInputs.clear();
+      for (const [pointer, button] of captured) {
+        if (button.hasPointerCapture(pointer)) button.releasePointerCapture(pointer);
+      }
     }
 
     function stopInput(key) {
       movement.delete(key);
-      if (!movement.size && !stick.value.across && !stick.value.forward) lastFrame = 0;
+      resetClockIfIdle();
     }
 
-    function paintStick() {
-      stickKnob.style.setProperty("--stick-x", `${stick.value.x}px`);
-      stickKnob.style.setProperty("--stick-y", `${stick.value.y}px`);
+    function resetClockIfIdle() {
+      if (!movement.size && !orbitInputs.size && ![walkStick, lookStick].some(({ value }) => value.across || value.forward)) lastFrame = 0;
     }
 
-    function moveStick(event) {
-      const bounds = stickControl.getBoundingClientRect();
-      const radius = (bounds.width - stickKnob.offsetWidth) / 2 - 2;
-      if (!stick.move(event.pointerId, event.clientX - bounds.left - bounds.width / 2,
-        event.clientY - bounds.top - bounds.height / 2, radius)) return;
-      paintStick();
-      if (stick.value.across || stick.value.forward) request();
-      else if (!movement.size) lastFrame = 0;
-    }
-
-    stickControl.addEventListener("pointerdown", event => {
-      if (!walker || !compactMedia.matches || event.button !== 0) return;
-      event.preventDefault();
-      if (!stick.begin(event.pointerId)) return;
-      stickControl.setPointerCapture(event.pointerId);
-      moveStick(event);
-    });
-    stickControl.addEventListener("pointermove", moveStick);
-    for (const eventName of ["pointerup", "pointercancel", "lostpointercapture"]) {
-      stickControl.addEventListener(eventName, event => {
-        if (!stick.release(event.pointerId)) return;
-        paintStick();
-        if (!movement.size) lastFrame = 0;
+    function bindStick(control) {
+      const stick = joystick();
+      const knob = control.firstElementChild;
+      function paint() {
+        knob.style.setProperty("--stick-x", `${stick.value.x}px`);
+        knob.style.setProperty("--stick-y", `${stick.value.y}px`);
+      }
+      function move(event) {
+        const bounds = control.getBoundingClientRect();
+        const radius = (bounds.width - knob.offsetWidth) / 2 - 2;
+        if (!stick.move(event.pointerId, event.clientX - bounds.left - bounds.width / 2,
+          event.clientY - bounds.top - bounds.height / 2, radius)) return;
+        paint();
+        if (stick.value.across || stick.value.forward) request();
+        else resetClockIfIdle();
+      }
+      control.addEventListener("pointerdown", event => {
+        if (!walker || !compactMedia.matches || event.button !== 0) return;
+        event.preventDefault();
+        if (!stick.begin(event.pointerId)) return;
+        control.setPointerCapture(event.pointerId);
+        move(event);
       });
+      control.addEventListener("pointermove", move);
+      for (const eventName of releaseEvents) control.addEventListener(eventName, event => {
+        if (!stick.release(event.pointerId)) return;
+        paint();
+        resetClockIfIdle();
+      });
+      return {
+        control,
+        get value() { return stick.value; },
+        resetControl() {
+          const pointer = stick.reset();
+          paint();
+          if (pointer !== null && control.hasPointerCapture(pointer)) control.releasePointerCapture(pointer);
+        },
+      };
     }
 
     function look(dx, dy) {
-      walker.yaw = azimuthWrap(walker.yaw + dx);
-      walker.pitch = clamp(walker.pitch + dy, -1.18, 1.18);
+      Object.assign(walker, lookBy(walker, dx, dy));
       request();
     }
 
@@ -2128,6 +2157,23 @@
       KeyW: "forward", KeyA: "left", KeyS: "back", KeyD: "right",
     };
     for (const button of cameraButtons) button.addEventListener("click", () => actions[button.dataset.camera]());
+    for (const button of orbitHoldButtons) {
+      const tap = actions[button.dataset.orbitHold];
+      button.addEventListener("pointerdown", event => {
+        if (!contextAvailable || !compactMedia.matches || walker || drawing || event.button !== 0) return;
+        event.preventDefault();
+        orbitInputs.set(event.pointerId, button);
+        button.setPointerCapture(event.pointerId);
+        tap();
+      });
+      for (const eventName of releaseEvents) button.addEventListener(eventName, event => {
+        orbitInputs.delete(event.pointerId);
+        resetClockIfIdle();
+      });
+      button.addEventListener("click", event => {
+        if (!event.detail && !walker && !drawing) tap();
+      });
+    }
     function handleCameraKey(event) {
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       if (drawing) {
@@ -2163,7 +2209,7 @@
       event.preventDefault();
       actions[keys[event.key]]();
     }
-    for (const target of [canvas, stickControl]) {
+    for (const target of [canvas, walkStick.control, lookStick.control]) {
       target.addEventListener("keydown", handleCameraKey);
       target.addEventListener("keyup", event => stopInput(Object.hasOwn(walkKeys, event.code) ? event.code : event.key));
       target.addEventListener("blur", stopMoving);
@@ -2338,12 +2384,13 @@
       contextAvailable = false;
       cancelWallDrawing();
       endWalk();
+      stopMoving();
 
       $("view-error").hidden = false;
       $("walk-toggle").disabled = true;
 
       renderLayers(state.stage === model.lastStage);
-      for (const button of cameraButtons) button.disabled = true;
+      for (const button of [...cameraButtons, ...orbitHoldButtons]) button.disabled = true;
     });
     canvas.addEventListener("webglcontextrestored", () => {
       contextAvailable = true;
@@ -2351,7 +2398,7 @@
       $("walk-toggle").disabled = state.stage !== model.lastStage;
 
       renderLayers(state.stage === model.lastStage);
-      for (const button of cameraButtons) button.disabled = false;
+      for (const button of [...cameraButtons, ...orbitHoldButtons]) button.disabled = false;
       request();
     });
 
@@ -2395,7 +2442,7 @@
     canvas.hidden = true;
     $("view-error").hidden = false;
     $("camera-help").hidden = true;
-    for (const button of cameraButtons) button.disabled = true;
+    for (const button of [...cameraButtons, ...orbitHoldButtons]) button.disabled = true;
   }
   setupMobileUi();
 })();
