@@ -12,8 +12,11 @@
   const canvas = $("scene");
   const compactMedia = matchMedia("(max-width: 760px), (max-width: 1100px) and (max-height: 520px)");
   const mobileSheet = $("mobile-sheet");
-  let mobilePane;
   let mobileOpener;
+  const mobileBuild = $("mobile-build-tools");
+  const buildCategories = [...document.querySelectorAll("[data-build-category]")];
+  let buildCategory = "";
+  let joiningFromBuild = false;
   const cameraButtons = [...document.querySelectorAll("[data-camera]")];
   const orbitHoldButtons = [...document.querySelectorAll("[data-orbit-hold]")];
   const movementButtons = [...document.querySelectorAll("[data-walk], [data-look]")];
@@ -627,7 +630,8 @@
   function renderLayers(free) {
     const canDraw = free && scene?.available();
     $("draw-tools").hidden = !canDraw;
-    for (const id of ["mobile-walls", "mobile-objects", "mobile-edit-tools"]) $(id).parentElement.hidden = !canDraw;
+    for (const button of buildCategories) button.disabled = button.dataset.buildCategory !== "modules" && !canDraw;
+    $("select-plan").disabled = !canDraw;
     $("view-layers").hidden = !free || !scene?.available() || Boolean(drawing);
     const interiors = state.view.wallsHidden && state.view.roofHidden;
     $("toggle-interiors").setAttribute("aria-pressed", String(interiors));
@@ -664,7 +668,6 @@
     const selection = drawing?.selection;
     const detail = selectionDetails(selection);
     $("plan-selection").hidden = !detail || drawing.mode !== "select";
-    $("mobile-selection").hidden = !compactMedia.matches || $("plan-selection").hidden;
     if (!detail || drawing.mode !== "select") return;
     const opening = selection.kind === "opening";
     const object = selection.kind === "object";
@@ -672,7 +675,6 @@
     $("selection-name").textContent = opening ?
       `${detail.kind === "door" ? "Puerta" : "Ventana"} · ${number(detail.width, 2)} × ${number(detail.height, 2)} m` :
       object ? objectNames[detail.kind] : wall ? wallName(selection.key) : `${partitionName(selection.id)} · ${number(detail.length, 2)} m`;
-    $("mobile-selection").setAttribute("aria-label", `Acciones · ${$("selection-name").textContent}`);
     $("selection-move").hidden = wall;
     $("selection-duplicate").hidden = wall;
     $("selection-material").hidden = selection.kind !== "partition";
@@ -690,7 +692,7 @@
     $("draw-mesh").textContent = newWall && mode === "mesh" ? "Cancelar alambrado" : "Dibujar alambrado";
     $("finish-plan").hidden = !active || (newWall && !compactMedia.matches);
     $("finish-plan").textContent = newWall ? "Cancelar" : "Terminar";
-    $("object-catalog").hidden = mode !== "addObject" || Boolean(drawing.copy);
+    $("object-catalog").hidden = !compactMedia.matches && (mode !== "addObject" || Boolean(drawing.copy));
     canvas.parentElement.classList.toggle("is-drawing", active);
     $("camera-help").textContent = partitionMode(mode) ? "Vista en planta · el trazo se alinea a lo ancho o a lo largo" :
       mode ? "Puertas en naranja · ventanas en celeste · Esc termina" : "Arrastrá para girar · rueda o pellizco para acercar";
@@ -801,13 +803,9 @@
     if (!compactMedia.matches) canvas.scrollIntoView({ block: "nearest" });
   }
   for (const [mode, button] of Object.entries(planButtons)) $(button).addEventListener("click", () => {
-    if (mode === "addObject" && compactMedia.matches) {
-      $("catalog-object").value = "";
-      if (drawing?.mode === mode && !drawing.copy) cancelWallDrawing();
-    }
     const before = drawing;
     startPlan(mode);
-    if (compactMedia.matches && drawing && drawing !== before && mode !== "addObject") closeMobileSheet(canvas);
+    if (compactMedia.matches && drawing !== before) closeMobileBuild(canvas);
   });
   $("finish-plan").addEventListener("click", () => cancelWallDrawing(true));
   function markOpeningPoint(point, commit, hitRadius) {
@@ -945,12 +943,13 @@
     scene?.refreshMarks();
   }
   $("catalog-object").addEventListener("change", () => {
+    if (compactMedia.matches && $("catalog-object").value && (drawing?.mode !== "addObject" || drawing.copy)) startPlan("addObject");
     if (drawing?.mode !== "addObject") return;
     drawing.draft = null;
     status("draw-measure");
     status("draw-status", $("catalog-object").value ? "Tocá el piso para colocar el objeto." : "Elegí un objeto de la lista.");
     scene?.refreshMarks();
-    if (compactMedia.matches && $("catalog-object").value) closeMobileSheet(canvas);
+    if (compactMedia.matches && $("catalog-object").value) closeMobileBuild(canvas);
     else if (!compactMedia.matches) canvas.focus();
   });
 
@@ -1052,7 +1051,7 @@
     renderPlanContext();
     $("walk-toggle").hidden = !free && !compactMedia.matches;
     $("walk-toggle").disabled = !free || !scene?.available();
-    $("mobile-build").disabled = !free;
+    $("mobile-build").disabled = !free && !moduleUndo;
     if (free) {
       const space = model.selectedSpace(state);
       const selected = state.modules.find(module => module.slot === state.selected);
@@ -1064,7 +1063,6 @@
       const connected = space.count > 1 ? ` · ${unitCount(space.count)} conectados (${width} × ${space.count * bay} m nominales)` : "";
       $("space-measures").textContent = `${width} × ${bay} m nominales por módulo${interior}${connected}`;
       $("scene-label").textContent = `${model.label(selected.slot)} · ${model.types[selected.type]}`;
-      $("mobile-module-summary").textContent = `Módulos · ${model.label(selected.slot)} · ${model.types[selected.type]}`;
       const totals = model.totals(state.modules);
       $("scene-metrics").textContent = `${unitCount(totals.count)} · ${totals.width} × ${totals.length} m · ${number(totals.area)} m² totales`;
       $("scene-areas").textContent = `${number(totals.coveredArea)} m² cubiertos · ${number(totals.openArea)} m² abiertos · ${totals.frames} marcos`;
@@ -1101,6 +1099,7 @@
       $("scene-metrics").textContent = state.stage === 0 ? "En replanteo · 8 × 4 m previstos" : "En montaje · 8 × 4 m previstos";
       $("scene-areas").textContent = "";
     }
+    renderMobileBuild();
     scene?.rebuild(pieces);
   }
 
@@ -1113,10 +1112,7 @@
     hoverSlot = null;
     scene?.fit(true);
     render();
-    if (compactMedia.matches) {
-      if (mobilePane !== "build") showMobileSheet("build");
-      $("mobile-modules").open = true;
-    }
+    if (compactMedia.matches) showMobileBuild("modules");
     if (start) (slot === model.openSlots(state)[0] ? $("slot-start") : $("slot-end")).focus();
     $("action-message").textContent = `Ubicación elegida: ${model.label(slot)}. Confirmá para colocar el módulo.`;
   }
@@ -1134,8 +1130,8 @@
     const next = model.advance(state);
     update(next);
     if (next.stage === model.lastStage && compactMedia.matches) {
-      showMobileSheet("build");
-      $("mobile-module-summary").focus();
+      showMobileBuild();
+      buildCategories[0].focus();
     } else (next.stage === model.lastStage ? $("free-title") : $("step-title")).focus();
     if (next.stage === model.lastStage) $("action-message").textContent = "M01 completo. Modo libre habilitado.";
   });
@@ -1207,7 +1203,7 @@
     hoverSlot = null;
     scene?.endWalk();
     update(next, `${model.label(slot)} colocado.`);
-    if (compactMedia.matches) closeMobileSheet(canvas);
+    if (compactMedia.matches) closeMobileBuild(canvas);
     else $("module-type").focus();
   });
   $("delete-module").addEventListener("click", () => {
@@ -1225,7 +1221,7 @@
       applyProjectDraft(next, snapshot);
       save();
       status("module-removal-status", `Módulo eliminado · ${name}`);
-      if (compactMedia.matches) showMobileSheet("project");
+      if (compactMedia.matches) showMobileBuild(state.modules.length ? "modules" : "");
       $("undo-module-delete").focus();
     } catch (error) {
       status("module-removal-status", error.message, true);
@@ -1236,7 +1232,7 @@
     applyProjectDraft(moduleUndo);
     save();
     status("module-removal-status", "Se restauró el tramo anterior.");
-    if (compactMedia.matches) showMobileSheet("build");
+    if (compactMedia.matches) showMobileBuild("modules");
     else $("delete-module").focus({ preventScroll: true });
   });
   $("restart").addEventListener("click", () => {
@@ -1249,13 +1245,14 @@
       closeMobileSheet();
       return;
     }
-    if (drawing) cancelWallDrawing(true);
-
-    else if (pendingSlot !== null) cancelPlacement();
+    if (pendingSlot !== null) cancelPlacement();
+    else if (!mobileBuild.hidden) closeMobileBuild($("mobile-build"));
+    else if (drawing) cancelWallDrawing(true);
     else scene?.endWalk();
   });
   $("walk-toggle").addEventListener("click", () => {
     if (!scene) return;
+    closeMobileBuild();
     if (scene.endWalk()) return;
     cancelWallDrawing();
 
@@ -1279,7 +1276,43 @@
     changeView({ wallsHidden: !show, roofHidden: !show });
   });
 
-  const mobilePanes = { project: "Proyecto", build: "Construir", view: "Ver", selection: "Acciones" };
+  const mobilePanes = { project: "Proyecto", view: "Ver" };
+
+  function renderMobileBuild() {
+    const free = state.stage === model.lastStage;
+    const placing = free && pendingSlot !== null;
+    const connecting = free && buildCategory === "modules" && joiningFromBuild;
+    $("mobile-build-categories").hidden = !free || placing || connecting;
+    $("mobile-modules").dataset.step = placing ? "placement" : connecting ? "join" : "main";
+    $("mobile-module-connect").hidden = !compactMedia.matches || $("space-group").hidden;
+    $("mobile-module-back").hidden = !connecting || placing;
+    for (const button of buildCategories) {
+      const selected = button.dataset.buildCategory === buildCategory;
+      button.setAttribute("aria-pressed", String(selected));
+      $(button.getAttribute("aria-controls")).hidden = !free || !selected;
+    }
+  }
+
+  function showMobileBuild(category = pendingSlot !== null ? "modules" : "") {
+    if (!compactMedia.matches) return;
+    scene?.endWalk();
+    scene?.stopMoving();
+    buildCategory = category;
+    joiningFromBuild = false;
+    status("mobile-draw-status");
+    mobileBuild.hidden = false;
+    canvas.parentElement.classList.add("has-build-tools");
+    $("mobile-build").setAttribute("aria-expanded", "true");
+    renderMobileBuild();
+  }
+
+  function closeMobileBuild(focus) {
+    if (mobileBuild.hidden) return;
+    mobileBuild.hidden = true;
+    canvas.parentElement.classList.remove("has-build-tools");
+    $("mobile-build").setAttribute("aria-expanded", "false");
+    focus?.focus({ preventScroll: true });
+  }
 
   function fitCompactProject() {
     if (!compactMedia.matches || drawing || canvas.parentElement.classList.contains("is-walking")) return;
@@ -1288,17 +1321,12 @@
 
   function showMobileSheet(pane) {
     if (!compactMedia.matches) return;
+    closeMobileBuild();
+    cancelWallDrawing();
     scene?.stopMoving();
     mobileOpener?.setAttribute("aria-expanded", "false");
     mobileOpener = $(`mobile-${pane}`);
-    mobilePane = pane;
-    if (pane === "build") $("mobile-modules").open = pendingSlot !== null;
     for (const key of Object.keys(mobilePanes)) $(`mobile-${key}-pane`).hidden = key !== pane;
-    if (pane === "build" || pane === "selection") {
-      const feedback = $("mobile-draw-status");
-      feedback.textContent = "";
-      $(`mobile-${pane}-pane`).append(feedback);
-    }
     $("mobile-sheet-title").textContent = mobilePanes[pane];
     mobileOpener.setAttribute("aria-expanded", "true");
     if (!mobileSheet.open) mobileSheet.showModal();
@@ -1306,29 +1334,26 @@
     $("mobile-close").focus({ preventScroll: true });
   }
 
-  function closeMobileSheet(focus = mobileOpener, preserveTool = false) {
+  function closeMobileSheet(focus = mobileOpener) {
     if (!mobileSheet.open) return;
-    const abandonCatalog = !preserveTool && mobilePane === "build" && drawing?.mode === "addObject" &&
-      !drawing.copy && !$("catalog-object").value;
     mobileSheet.close();
     mobileOpener.setAttribute("aria-expanded", "false");
-    mobilePane = mobileOpener = undefined;
-    if (abandonCatalog) cancelWallDrawing();
+    mobileOpener = undefined;
     focus?.focus({ preventScroll: true });
   }
 
   function setupMobileUi() {
     const project = document.querySelector(".sim-projects");
     const foot = document.querySelector(".sim-foot");
-    const walls = ["draw-wall", "draw-mesh", "draw-door", "draw-window", "move-opening", "erase-wall"];
     const groups = [
       ["mobile-project-pane", $("tutorial"), project, foot],
       ["mobile-modules", $("free-mode")],
-      ["mobile-walls", ...walls.map($)],
+      ["mobile-walls", $("draw-wall"), $("draw-mesh"), $("erase-wall")],
+      ["mobile-openings", $("draw-door"), $("draw-window"), $("move-opening")],
       ["mobile-objects", $("add-object"), $("object-catalog")],
-      ["mobile-edit-tools", $("select-plan")],
+      ["mobile-build-categories", $("select-plan")],
+      ["mobile-build-undo", $("undo-module-delete"), $("module-removal-status")],
       ["mobile-view-pane", $("scene-areas"), $("view-layers"), $("orbit-controls"), $("camera-help")],
-      ["mobile-selection-pane", $("plan-selection")],
       ["mobile-walk", $("walk-toggle")],
       ["mobile-metrics", $("scene-metrics")],
     ];
@@ -1342,7 +1367,8 @@
     function layout() {
       const compact = compactMedia.matches;
       scene?.stopMoving();
-      closeMobileSheet(canvas, true);
+      closeMobileSheet(canvas);
+      closeMobileBuild(canvas);
       document.body.classList.toggle("compact-ui", compact);
       $("mobile-dock").hidden = !compact;
       if (compact) projectWasOpen = project.open;
@@ -1351,7 +1377,7 @@
         if (compact) destination.append(node);
         else anchor.after(node);
       }
-      $("free-title").textContent = compact ? "Módulos" : "Ampliar el M01";
+      $("object-catalog").hidden = !compact && (drawing?.mode !== "addObject" || Boolean(drawing.copy));
       if ($("walk-toggle").getAttribute("aria-pressed") === "true") $("walk-toggle").textContent = compact ? "Salir" : "Vista general";
       render();
       if (drawing) drawingUi(true);
@@ -1365,13 +1391,30 @@
       button.setAttribute("aria-expanded", "false");
       button.addEventListener("click", () => showMobileSheet(pane));
     }
+    $("mobile-build").addEventListener("click", () => {
+      if (mobileBuild.hidden) showMobileBuild();
+      else closeMobileBuild();
+    });
+    for (const button of buildCategories) button.addEventListener("click", () => {
+      showMobileBuild(buildCategory === button.dataset.buildCategory ? "" : button.dataset.buildCategory);
+      if (buildCategory === "objects" && drawing?.mode !== "addObject") $("catalog-object").value = "";
+    });
+    $("mobile-module-connect").addEventListener("click", () => {
+      joiningFromBuild = true;
+      renderMobileBuild();
+      ($("join-range").disabled ? $("split-space") : $("join-range")).focus({ preventScroll: true });
+    });
+    $("mobile-module-back").addEventListener("click", () => {
+      joiningFromBuild = false;
+      renderMobileBuild();
+      $("mobile-module-connect").focus({ preventScroll: true });
+    });
     $("mobile-close").addEventListener("click", () => closeMobileSheet());
     let backdropDown = false;
     mobileSheet.addEventListener("pointerdown", event => { backdropDown = event.target === mobileSheet; });
     mobileSheet.addEventListener("click", event => {
       if (backdropDown && event.target === mobileSheet) closeMobileSheet();
       if (event.target.closest("[data-camera='fit']")) closeMobileSheet(canvas);
-      if (mobilePane === "selection" && $("plan-selection").hidden) closeMobileSheet(canvas);
     });
     mobileSheet.addEventListener("cancel", event => {
       event.preventDefault();

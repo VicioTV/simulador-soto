@@ -295,29 +295,99 @@
 .sim-sheet input[type="text"], .sim-sheet select { font-size: 1rem; }
 .sim-sheet #cloud-list { min-width: 0; }
 .sim-sheet .sim-camera { justify-content: flex-start; }
-.sim-sheet .sim-layers, .sim-sheet .sim-plan-selection { margin: 0; }
+.sim-sheet .sim-layers { margin: 0; }
 .sim-sheet .sim-projects > summary { display: none; }
-.sim-sheet #free-title, .sim-sheet #free-mode > .sim-eyebrow { display: none; }
-#mobile-module-summary {
-  min-height: 44px;
-  padding: .55rem .65rem;
+
+.sim-build-tools {
+  position: absolute;
+  z-index: 2;
+  inset: auto max(.5rem, env(safe-area-inset-right)) .4rem max(.5rem, env(safe-area-inset-left));
+  max-height: 28dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: .28rem;
   border: 1px solid var(--line);
-  border-radius: .35rem;
-  background: var(--side);
-  font-weight: 600;
-  cursor: pointer;
+  border-radius: .45rem;
+  background: var(--panel);
 }
-.sim-tool-group h3 { margin-bottom: .5rem; font-size: 1rem; }
-.sim-tool-group {
-  border-top: 1px solid var(--line);
-  padding-top: .7rem;
+.sim-tool-rail,
+.compact-ui #plan-selection .sim-plan-actions,
+.sim-build-tools .sim-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: .25rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: .12rem;
+  touch-action: pan-x pan-y;
+}
+.sim-tool-rail .sim-button,
+.compact-ui #plan-selection .sim-button,
+.sim-build-tools .sim-actions .sim-button {
+  flex: none;
+  white-space: nowrap;
+}
+.sim-build-tools .sim-button, .compact-ui #plan-selection .sim-button { font-size: .875rem; }
+.sim-build-tools .sim-button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.sim-build-tools .sim-button:focus-visible, .compact-ui #plan-selection .sim-button:focus-visible { outline-offset: -2px; }
+.sim-build-tools #add-object, .sim-build-tools #free-title, .sim-build-tools #free-mode > .sim-eyebrow,
+.sim-build-tools #space-measures, .sim-build-tools #type-description,
+.sim-build-tools #join-hint, .sim-build-tools label[for="join-range"] { display: none; }
+.sim-build-tools .sim-editor-note, .sim-build-tools .sim-status { font-size: .875rem; overflow-wrap: anywhere; }
+.sim-build-tools .sim-status { color: var(--error); }
+.sim-build-tools .sim-module-selectors { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem; }
+.sim-build-tools .sim-module-selectors > div { min-width: 0; }
+.sim-build-tools label { font-size: .875rem; }
+.sim-build-tools select {
+  width: 100%;
+  min-width: 0;
+  font-size: 1rem;
+}
+.sim-build-tools #object-catalog {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  margin: .15rem 0 0;
+}
+.sim-build-tools .sim-actions { margin-top: .15rem; }
+.sim-build-tools #space-group {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: .2rem .4rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.sim-build-tools #space-group :is(.sim-actions, .sim-status) { grid-column: 1 / -1; }
+#mobile-modules:not([data-step="join"]) #space-group,
+#mobile-modules:not([data-step="main"]) :is(.sim-module-selectors, .sim-module-actions) { display: none; }
+.sim-build-tools #placement {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .1rem .55rem;
+  min-width: 0;
+  margin: 0;
+  padding: .15rem .3rem;
+  border: 1px solid var(--line);
+}
+.sim-build-tools #placement label { display: flex; align-items: center; gap: .3rem; min-height: 44px; }
+.sim-build-tools #placement input { width: 1rem; height: 1rem; min-height: 0; padding: 0; accent-color: var(--accent); }
+.sim-build-tools #placement .sim-actions { flex-basis: 100%; }
+.sim-build-tools legend { font-size: .875rem; }
+.sim-build-undo:has(button:not([hidden])) { margin-bottom: .25rem; }
+.compact-ui .sim-view.is-drawing .sim-build-tools {
+  grid-area: build;
+  position: static;
+  margin: 0 .5rem .4rem;
 }
 
 .compact-ui .sim-view-label,
 .compact-ui .sim-view #camera-help,
 .compact-ui .sim-view:not(.is-drawing) .sim-viewport-info { display: none; }
 .compact-ui .sim-view.is-drawing {
-  grid-template: "info" auto "plan" minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template-areas: "info" "plan" "build";
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
 }
 .compact-ui .sim-view.is-drawing .sim-viewport-tools { display: none; }
@@ -330,6 +400,8 @@
   gap: .15rem .35rem;
 }
 .compact-ui .sim-draw-tools > .sim-plan-actions { grid-area: 1 / 2 / span 2; justify-content: end; }
+.compact-ui #plan-selection { grid-column: 1 / -1; min-width: 0; margin-top: 0; }
+.compact-ui #plan-selection .sim-plan-actions { pointer-events: auto; }
 .compact-ui #draw-status, .compact-ui #draw-measure {
   margin: 0;
   overflow-wrap: anywhere;
@@ -372,7 +444,7 @@
   transform: translate(var(--stick-x, 0px), var(--stick-y, 0px));
 }
 .sim-walk-stick:active { cursor: grabbing; }
-.compact-ui .sim-view:not(.is-walking, .is-drawing) .sim-orbit-pad {
+.compact-ui .sim-view:not(.is-walking, .is-drawing, .has-build-tools) .sim-orbit-pad {
   position: absolute;
   z-index: 1;
   right: max(.45rem, calc(12.5% - 69px), env(safe-area-inset-right));

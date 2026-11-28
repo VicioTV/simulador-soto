@@ -6,16 +6,16 @@
   <meta name="color-scheme" content="dark">
   <title>Simulador 3D · Proyecto Soto</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="css/site.css?v=1b9cc31b9fd5">
-  <link rel="stylesheet" href="css/simulator.css?v=1b9cc31b9fd5">
-  <script src="assets/vendor/three-0.160.0.min.js?v=1b9cc31b9fd5" defer></script>
-  <script src="js/simulator-model.js?v=1b9cc31b9fd5" defer></script>
-  <script src="js/simulator-projects.js?v=1b9cc31b9fd5" defer></script>
-  <script src="js/published-house.js?v=1b9cc31b9fd5" defer></script>
-  <script src="js/cloud-projects.js?v=1b9cc31b9fd5" defer></script>
-  <script src="js/walk-input.js?v=1b9cc31b9fd5" defer></script>
+  <link rel="stylesheet" href="css/site.css?v=2cfd18055ec4">
+  <link rel="stylesheet" href="css/simulator.css?v=2cfd18055ec4">
+  <script src="assets/vendor/three-0.160.0.min.js?v=2cfd18055ec4" defer></script>
+  <script src="js/simulator-model.js?v=2cfd18055ec4" defer></script>
+  <script src="js/simulator-projects.js?v=2cfd18055ec4" defer></script>
+  <script src="js/published-house.js?v=2cfd18055ec4" defer></script>
+  <script src="js/cloud-projects.js?v=2cfd18055ec4" defer></script>
+  <script src="js/walk-input.js?v=2cfd18055ec4" defer></script>
   <script>window.SotoCloudApiOrigin="https://simulador-soto.rodriguez26lucas.chatgpt.site";</script>
-  <script src="js/simulator.js?v=1b9cc31b9fd5" defer></script>
+  <script src="js/simulator.js?v=2cfd18055ec4" defer></script>
 </head>
 <body class="simulator">
   <header class="sim-header">
@@ -92,13 +92,20 @@
       <section id="free-mode" hidden>
         <p class="sim-eyebrow">Modo libre</p>
         <h2 id="free-title" tabindex="-1">Ampliar el M01</h2>
-        <label for="module-select">Módulo seleccionado</label>
-        <select class="sim-button" id="module-select"></select>
-        <label for="module-type">Uso del módulo</label>
-        <select class="sim-button" id="module-type"></select>
+        <div class="sim-module-selectors">
+          <div>
+            <label for="module-select">Módulo seleccionado</label>
+            <select class="sim-button" id="module-select"></select>
+          </div>
+          <div>
+            <label for="module-type">Uso del módulo</label>
+            <select class="sim-button" id="module-type"></select>
+          </div>
+        </div>
         <p id="space-measures" class="sim-measures"></p>
         <p id="type-description"></p>
         <div id="space-group" class="sim-space-group" hidden>
+          <button class="sim-button" id="mobile-module-back" type="button" hidden>Volver</button>
           <label for="join-range">Tramo a conectar</label>
           <select class="sim-button" id="join-range" aria-describedby="join-hint"></select>
           <p id="join-hint">Se quitan las divisiones del tramo. Cada módulo conserva su uso y equipamiento.</p>
@@ -109,8 +116,9 @@
           <p id="group-error" class="sim-status" role="status"></p>
         </div>
         <p id="type-update" class="sim-editor-note" role="status"></p>
-        <div class="sim-actions">
+        <div class="sim-actions sim-module-actions">
           <button class="sim-button sim-primary" id="add-module" type="button">Añadir módulo</button>
+          <button class="sim-button" id="mobile-module-connect" type="button" hidden>Conectar</button>
           <button class="sim-button" id="delete-module" type="button">Eliminar módulo</button>
         </div>
         <fieldset id="placement" hidden>
@@ -148,7 +156,6 @@
             <button class="sim-button" id="erase-wall" type="button" aria-pressed="false">Borrar pared</button>
             <button class="sim-button" id="add-object" type="button" aria-pressed="false">Añadir objeto</button>
             <button class="sim-button sim-primary" id="finish-plan" type="button" hidden>Terminar</button>
-            <button class="sim-button" id="mobile-selection" type="button" aria-haspopup="dialog" hidden>Acciones</button>
           </div>
           <div class="sim-object-catalog" id="object-catalog" hidden>
             <label for="catalog-object">Objeto</label>
@@ -209,11 +216,25 @@
         </div>
         <button class="sim-button sim-primary sim-walk-toggle" id="walk-toggle" type="button" aria-pressed="false" hidden>Caminar</button>
       </div>
+      <section id="mobile-build-tools" class="sim-build-tools" aria-label="Herramientas de construcción" hidden>
+        <div id="mobile-build-undo" class="sim-build-undo"></div>
+        <div id="mobile-build-categories" class="sim-tool-rail" role="group" aria-label="Elegir herramienta">
+          <button class="sim-button" type="button" data-build-category="modules" aria-controls="mobile-modules" aria-pressed="false">Módulos</button>
+          <button class="sim-button" type="button" data-build-category="walls" aria-controls="mobile-walls" aria-pressed="false">Paredes</button>
+          <button class="sim-button" type="button" data-build-category="openings" aria-controls="mobile-openings" aria-pressed="false">Aberturas</button>
+          <button class="sim-button" type="button" data-build-category="objects" aria-controls="mobile-objects" aria-pressed="false">Objetos</button>
+        </div>
+        <div id="mobile-modules" hidden></div>
+        <div id="mobile-walls" class="sim-tool-rail" hidden></div>
+        <div id="mobile-openings" class="sim-tool-rail" hidden></div>
+        <div id="mobile-objects" hidden></div>
+        <p id="mobile-draw-status" class="sim-editor-note" role="status"></p>
+      </section>
     </section>
   </main>
   <nav id="mobile-dock" class="sim-mobile-dock" aria-label="Herramientas del simulador" hidden>
     <button class="sim-button" id="mobile-project" type="button" aria-haspopup="dialog">Proyecto</button>
-    <button class="sim-button" id="mobile-build" type="button" aria-haspopup="dialog">Construir</button>
+    <button class="sim-button" id="mobile-build" type="button" aria-controls="mobile-build-tools" aria-expanded="false">Construir</button>
     <button class="sim-button" id="mobile-view" type="button" aria-haspopup="dialog">Ver</button>
     <div id="mobile-walk"></div>
   </nav>
@@ -224,26 +245,7 @@
     </header>
     <div class="sim-sheet-body" id="mobile-sheet-body">
       <section id="mobile-project-pane" class="sim-sheet-pane" hidden></section>
-      <section id="mobile-build-pane" class="sim-sheet-pane" hidden>
-        <details id="mobile-modules">
-          <summary id="mobile-module-summary">Módulos</summary>
-        </details>
-        <section class="sim-tool-group">
-          <h3>Paredes y aberturas</h3>
-          <div id="mobile-walls" class="sim-plan-actions"></div>
-        </section>
-        <section class="sim-tool-group">
-          <h3>Objetos</h3>
-          <div id="mobile-objects"></div>
-        </section>
-        <section class="sim-tool-group">
-          <h3>Edición</h3>
-          <div id="mobile-edit-tools"></div>
-        </section>
-        <p id="mobile-draw-status" class="sim-editor-note" role="status"></p>
-      </section>
       <section id="mobile-view-pane" class="sim-sheet-pane" hidden></section>
-      <section id="mobile-selection-pane" class="sim-sheet-pane" hidden></section>
     </div>
   </dialog>
   <p class="sr-only" id="action-message" role="status"></p>
