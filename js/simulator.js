@@ -1371,7 +1371,8 @@
       ["mobile-objects", $("add-object"), $("object-catalog")],
       ["mobile-build-categories", $("select-plan")],
       ["mobile-build-undo", $("undo-module-delete"), $("module-removal-status")],
-      ["mobile-view-tools", $("view-layers"), $("orbit-controls"), $("scene-areas")],
+      ["mobile-view-layers", $("view-layers")],
+      ["mobile-view-tools", $("orbit-controls"), $("scene-areas")],
       ["mobile-walk", $("walk-toggle")],
       ["mobile-metrics", $("scene-metrics")],
     ];
@@ -1405,6 +1406,8 @@
     }
 
     $("mobile-project").addEventListener("click", showMobileProject);
+    $("mobile-build-close").addEventListener("click", () => closeMobileBuild($("mobile-build")));
+    $("mobile-view-close").addEventListener("click", () => closeMobileView($("mobile-view")));
     $("mobile-view").addEventListener("click", () => {
       if (mobileView.hidden) showMobileView();
       else closeMobileView();

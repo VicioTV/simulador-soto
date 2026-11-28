@@ -6,16 +6,16 @@
   <meta name="color-scheme" content="dark">
   <title>Simulador 3D · Proyecto Soto</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="css/site.css?v=f68f8fbcde7c">
-  <link rel="stylesheet" href="css/simulator.css?v=f68f8fbcde7c">
-  <script src="assets/vendor/three-0.160.0.min.js?v=f68f8fbcde7c" defer></script>
-  <script src="js/simulator-model.js?v=f68f8fbcde7c" defer></script>
-  <script src="js/simulator-projects.js?v=f68f8fbcde7c" defer></script>
-  <script src="js/published-house.js?v=f68f8fbcde7c" defer></script>
-  <script src="js/cloud-projects.js?v=f68f8fbcde7c" defer></script>
-  <script src="js/walk-input.js?v=f68f8fbcde7c" defer></script>
+  <link rel="stylesheet" href="css/site.css?v=4431d66b4d90">
+  <link rel="stylesheet" href="css/simulator.css?v=4431d66b4d90">
+  <script src="assets/vendor/three-0.160.0.min.js?v=4431d66b4d90" defer></script>
+  <script src="js/simulator-model.js?v=4431d66b4d90" defer></script>
+  <script src="js/simulator-projects.js?v=4431d66b4d90" defer></script>
+  <script src="js/published-house.js?v=4431d66b4d90" defer></script>
+  <script src="js/cloud-projects.js?v=4431d66b4d90" defer></script>
+  <script src="js/walk-input.js?v=4431d66b4d90" defer></script>
   <script>window.SotoCloudApiOrigin="https://simulador-soto.rodriguez26lucas.chatgpt.site";</script>
-  <script src="js/simulator.js?v=f68f8fbcde7c" defer></script>
+  <script src="js/simulator.js?v=4431d66b4d90" defer></script>
 </head>
 <body class="simulator">
   <header class="sim-header">
@@ -217,20 +217,28 @@
         <button class="sim-button sim-primary sim-walk-toggle" id="walk-toggle" type="button" aria-pressed="false" hidden>Caminar</button>
       </div>
       <section id="mobile-build-tools" class="sim-inline-tools sim-build-tools" aria-label="Herramientas de construcción" hidden>
-        <div id="mobile-build-undo" class="sim-build-undo"></div>
+        <div class="sim-inline-header">
+          <button class="sim-button sim-inline-close" id="mobile-build-close" type="button" aria-label="Cerrar Construir" title="Cerrar Construir">×</button>
         <div id="mobile-build-categories" class="sim-tool-rail" role="group" aria-label="Elegir herramienta">
           <button class="sim-button" type="button" data-build-category="modules" aria-controls="mobile-modules" aria-pressed="false">Módulos</button>
           <button class="sim-button" type="button" data-build-category="walls" aria-controls="mobile-walls" aria-pressed="false">Paredes</button>
           <button class="sim-button" type="button" data-build-category="openings" aria-controls="mobile-openings" aria-pressed="false">Aberturas</button>
           <button class="sim-button" type="button" data-build-category="objects" aria-controls="mobile-objects" aria-pressed="false">Objetos</button>
         </div>
+        </div>
+        <div id="mobile-build-undo" class="sim-build-undo"></div>
         <div id="mobile-modules" hidden></div>
         <div id="mobile-walls" class="sim-tool-rail" hidden></div>
         <div id="mobile-openings" class="sim-tool-rail" hidden></div>
         <div id="mobile-objects" hidden></div>
         <p id="mobile-draw-status" class="sim-editor-note" role="status"></p>
       </section>
-      <section id="mobile-view-tools" class="sim-inline-tools sim-view-tools" aria-label="Controles de vista" hidden></section>
+      <section id="mobile-view-tools" class="sim-inline-tools sim-view-tools" aria-label="Controles de vista" hidden>
+        <div class="sim-inline-header">
+          <button class="sim-button sim-inline-close" id="mobile-view-close" type="button" aria-label="Cerrar Ver" title="Cerrar Ver">×</button>
+          <div id="mobile-view-layers"></div>
+        </div>
+      </section>
     </section>
   </main>
   <nav id="mobile-dock" class="sim-mobile-dock" aria-label="Herramientas del simulador" hidden>

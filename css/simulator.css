@@ -310,6 +310,9 @@
   border-radius: .45rem;
   background: var(--panel);
 }
+.sim-inline-header { display: flex; align-items: flex-start; gap: .25rem; }
+.sim-inline-header > :not(.sim-inline-close) { min-width: 0; flex: 1; }
+.sim-inline-close { flex: none; width: 44px; height: 44px; padding: 0; font-size: 1.5rem !important; }
 .sim-tool-rail,
 .sim-view-tools :is(.sim-layers, .sim-camera),
 .compact-ui #plan-selection .sim-plan-actions,
