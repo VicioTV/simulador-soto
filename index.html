@@ -2,24 +2,26 @@
 <html lang="es-AR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <title>Simulador 3D · Proyecto Soto</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="css/site.css?v=4a895ef2450b">
-  <link rel="stylesheet" href="css/simulator.css?v=4a895ef2450b">
-  <script src="assets/vendor/three-0.160.0.min.js?v=4a895ef2450b" defer></script>
-  <script src="js/simulator-model.js?v=4a895ef2450b" defer></script>
-  <script src="js/simulator-projects.js?v=4a895ef2450b" defer></script>
-  <script src="js/published-house.js?v=4a895ef2450b" defer></script>
-  <script src="js/cloud-projects.js?v=4a895ef2450b" defer></script>
+  <link rel="stylesheet" href="css/site.css?v=85ddade550d8">
+  <link rel="stylesheet" href="css/simulator.css?v=85ddade550d8">
+  <script src="assets/vendor/three-0.160.0.min.js?v=85ddade550d8" defer></script>
+  <script src="js/simulator-model.js?v=85ddade550d8" defer></script>
+  <script src="js/simulator-projects.js?v=85ddade550d8" defer></script>
+  <script src="js/published-house.js?v=85ddade550d8" defer></script>
+  <script src="js/cloud-projects.js?v=85ddade550d8" defer></script>
   <script>window.SotoCloudApiOrigin="https://simulador-soto.rodriguez26lucas.chatgpt.site";</script>
-  <script src="js/simulator.js?v=4a895ef2450b" defer></script>
+  <script src="js/simulator.js?v=85ddade550d8" defer></script>
 </head>
 <body class="simulator">
   <header class="sim-header">
     <h1>Simulador 3D</h1>
     <span class="sim-dimensions">M01 · 8 × 4&nbsp;m</span>
+    <span id="mobile-cloud" class="sim-mobile-cloud" hidden></span>
+    <div id="mobile-metrics" class="sim-mobile-metrics"></div>
   </header>
   <main class="sim-main">
     <aside class="sim-panel" aria-label="Construcción de módulos">
@@ -145,6 +147,7 @@
             <button class="sim-button" id="erase-wall" type="button" aria-pressed="false">Borrar pared</button>
             <button class="sim-button" id="add-object" type="button" aria-pressed="false">Añadir objeto</button>
             <button class="sim-button sim-primary" id="finish-plan" type="button" hidden>Terminar</button>
+            <button class="sim-button" id="mobile-selection" type="button" aria-haspopup="dialog" hidden>Acciones</button>
           </div>
           <div class="sim-object-catalog" id="object-catalog" hidden>
             <label for="catalog-object">Objeto</label>
@@ -195,6 +198,41 @@
       </div>
     </section>
   </main>
+  <nav id="mobile-dock" class="sim-mobile-dock" aria-label="Herramientas del simulador" hidden>
+    <button class="sim-button" id="mobile-project" type="button" aria-haspopup="dialog">Proyecto</button>
+    <button class="sim-button" id="mobile-build" type="button" aria-haspopup="dialog">Construir</button>
+    <button class="sim-button" id="mobile-view" type="button" aria-haspopup="dialog">Ver</button>
+    <div id="mobile-walk"></div>
+  </nav>
+  <dialog class="sim-panel sim-sheet" id="mobile-sheet" aria-labelledby="mobile-sheet-title">
+    <header class="sim-sheet-header">
+      <h2 id="mobile-sheet-title"></h2>
+      <button class="sim-button" id="mobile-close" type="button" autofocus>Cerrar</button>
+    </header>
+    <div class="sim-sheet-body" id="mobile-sheet-body">
+      <section id="mobile-project-pane" class="sim-sheet-pane" hidden></section>
+      <section id="mobile-build-pane" class="sim-sheet-pane" hidden>
+        <details id="mobile-modules">
+          <summary id="mobile-module-summary">Módulos</summary>
+        </details>
+        <section class="sim-tool-group">
+          <h3>Paredes y aberturas</h3>
+          <div id="mobile-walls" class="sim-plan-actions"></div>
+        </section>
+        <section class="sim-tool-group">
+          <h3>Objetos</h3>
+          <div id="mobile-objects"></div>
+        </section>
+        <section class="sim-tool-group">
+          <h3>Edición</h3>
+          <div id="mobile-edit-tools"></div>
+        </section>
+        <p id="mobile-draw-status" class="sim-editor-note" role="status"></p>
+      </section>
+      <section id="mobile-view-pane" class="sim-sheet-pane" hidden></section>
+      <section id="mobile-selection-pane" class="sim-sheet-pane" hidden></section>
+    </div>
+  </dialog>
   <p class="sr-only" id="action-message" role="status"></p>
   <noscript>Activá JavaScript para usar el simulador 3D.</noscript>
 </body>
