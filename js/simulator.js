@@ -1,15 +1,17 @@
 "use strict";
 
 (function () {
-  const model = window.SotoSimulatorModel;
+  const profiles = window.SotoSimulatorModel;
   const projects = window.SotoSimulatorProjects;
   const publishedHouse = window.SotoPublishedHouse;
   const cloudApi = window.SotoCloudProjects;
   const cloud = cloudApi.client(window.fetch.bind(window), window.SotoCloudApiOrigin);
-  const { width, bay, eave, overhang } = model.dimensions;
-  const ridge = model.roofHeight(width / 2);
+  let model, width, bay, eave, overhang, ridge;
   const $ = id => document.getElementById(id);
   const canvas = $("scene");
+  const origin = { slot: 0, col: 0, row: 0, type: "chapa" };
+  const cellOf = (slot = state.selected) => state.modules.find(module => module.slot === slot) ?? origin;
+  const selectedBounds = () => model.bounds(cellOf());
   const compactMedia = matchMedia("(max-width: 760px), (max-width: 1100px) and (max-height: 520px)");
   const mobileSheet = $("mobile-sheet");
   const mobileBuild = $("mobile-build-tools");
@@ -35,6 +37,16 @@
     "Las líneas longitudinales y diagonales representan correas y arriostramientos.",
   ];
   const stepActions = ["Mostrar apoyos", "Mostrar columnas", "Mostrar marcos", "Mostrar correas y diagonales", "Colocar cubierta de chapa"];
+  const gridStepText = [
+    "La huella de 6 × 3 m marca las cuatro esquinas del módulo.",
+    "Cuatro bases de hormigón reciben los pilares.",
+    "Cuatro pilares alcanzan los 3 m de altura lateral.",
+    "Los herrajes marcan la unión entre los pilares y las vigas.",
+    "Las vigas longitudinales enlazan los pilares.",
+    "Los marcos, la cumbrera y las correas forman la estructura de techo.",
+  ];
+  const gridStepActions = ["Colocar cuatro bases", "Colocar cuatro pilares", "Colocar los herrajes", "Colocar las vigas",
+    "Completar la estructura de techo", "Colocar la chapa"];
   const typeText = {
     chapa: "Cubierta opaca con aleros laterales.",
     transparente: "Faldones translúcidos para explorar el ingreso de luz.",
@@ -53,6 +65,9 @@
     quincho: "Parrilla esquemática y mesa de comedor.",
     recreacion: "Mesa de juego y estante, con espacio alrededor.",
     garage: "Auto de 1,80 × 4,40 m. La abertura lateral se puede editar.",
+    gallinero: "Refugio y corral con cubierta de chapa.",
+    cultivo: "Bancales de cultivo al aire libre.", indoor: "Bancales bajo cubierta en un ambiente cerrado.",
+    oficina: "Mesa de trabajo, silla y estante.",
   };
   const objectNames = {
     bed: "Cama", wardrobe: "Placard", shower: "Ducha", toilet: "Inodoro", vanity: "Lavatorio", counter: "Mesada",
@@ -70,7 +85,7 @@
   }
 
   const storage = getStorage();
-  const restore = model.load(storage);
+  const restore = profiles.load(storage);
   const projectRestore = projects.read(storage);
   let library = projectRestore.data;
   let libraryVersion = projectRestore.raw;
@@ -78,19 +93,10 @@
   const preserveInvalid = restore.invalid;
   const savedProject = projects.active(library);
   try {
-    if (!preserveInvalid && !restore.issue && savedProject && storage.getItem(model.key) === null) {
-      state = model.validate(savedProject.data);
+    if (!preserveInvalid && !restore.issue && savedProject && storage.getItem(profiles.key) === null) {
+      state = profiles.validate(savedProject.data);
     }
   } catch { /* Keep the restored draft if the storage becomes unavailable. */ }
-  const houseCopy = publishedHouse.firstVisit(storage, restore, projectRestore);
-  let houseInMemory = Boolean(houseCopy?.issue);
-  if (houseCopy) {
-    state = houseCopy.draft;
-    if (houseCopy.library) {
-      library = houseCopy.library;
-      libraryVersion = houseCopy.raw;
-    }
-  }
   let pendingSlot = null;
   let hoverSlot = null;
   let scene;
@@ -116,21 +122,28 @@
         Number.isSafeInteger(entry.revision) && entry.revision > 0) deletedCloudProject = entry;
   } catch { /* The current tab can retain its own undo even without storage. */ }
 
-  for (const title of model.stageTitles) {
-    const item = document.createElement("li");
-    item.textContent = title;
-    $("step-list").append(item);
+  function useProfile() {
+    model = profiles.forProject(state);
+    ({ width, bay, eave, overhang } = model.dimensions);
+    ridge = model.roofHeight(width / 2);
+    document.querySelector(".sim-dimensions").textContent = `M01 · ${width} × ${bay} m`;
+    $("step-list").replaceChildren(...model.stageTitles.map(title => {
+      const item = document.createElement("li");
+      item.textContent = title;
+      return item;
+    }));
+    $("module-type").replaceChildren(...Object.entries(model.types).map(([id, label]) => new Option(label, id)));
+    $("module-finish").replaceChildren(...Object.entries(model.finishes).map(([id, label]) => new Option(label, id)));
+    $("catalog-object").replaceChildren(new Option("Elegí qué colocar", ""), ...Object.entries(objectNames)
+      .sort((a, b) => a[1].localeCompare(b[1], "es")).filter(([kind]) => Object.hasOwn(model.catalog, kind))
+      .map(([kind, name]) => new Option(name, kind)));
   }
-  for (const [id, label] of Object.entries(model.types)) $("module-type").add(new Option(label, id));
+  useProfile();
   $("storage-message").textContent = preserveInvalid ?
     "Se conservó el borrador local inválido. Podés seguir en esta pestaña y descargar un respaldo." : restore.issue;
-  for (const [kind, label] of Object.entries(objectNames).sort((a, b) => a[1].localeCompare(b[1], "es"))) {
-    if (Object.hasOwn(model.catalog, kind)) $("catalog-object").add(new Option(label, kind));
-  }
-
   function save() {
     observeCloud();
-    if (preserveInvalid || houseCopy?.readOnly) return;
+    if (preserveInvalid) return;
     if (!projectRestore.issue) {
       try {
         projects.storageVersion(storage, libraryVersion);
@@ -139,7 +152,7 @@
         return;
       }
     }
-    if (!model.save(storage, state)) {
+    if (!profiles.save(storage, state)) {
       $("storage-message").textContent = "El navegador no pudo guardar el avance de esta pestaña.";
       return;
     }
@@ -160,7 +173,7 @@
 
   function renderProjects({ selectId, updateName = true } = {}) {
     const current = projects.active(library);
-    const name = current?.name ?? (houseInMemory ? publishedHouse.name : "");
+    const name = current?.name ?? "";
     $("project-current").textContent = `Proyecto actual · ${name || "Sin nombre"}`;
     if (updateName) {
       $("project-name").value = name;
@@ -182,7 +195,6 @@
   }
 
   function requireProjectStorage() {
-    if (houseCopy?.readOnly) throw new Error("El almacenamiento no está disponible. Podés descargar un respaldo.");
     if (projectRestore.issue) throw new Error(projectRestore.issue);
     if (preserveInvalid) throw new Error("El borrador local es inválido y se conservó. Podés descargar un respaldo.");
   }
@@ -198,7 +210,6 @@
         detachCloud();
       }
       library = next;
-      houseInMemory = false;
       renderProjects();
       $("storage-message").textContent = "";
       status("project-status", `Proyecto guardado · ${projects.active(library).name}`);
@@ -213,6 +224,7 @@
     hoverSlot = null;
     scene?.endWalk();
     state = draft;
+    if (model !== profiles.forProject(draft)) useProfile();
     moduleUndo = undo;
     scene?.restoreCamera();
     status("draw-status");
@@ -231,7 +243,6 @@
       const next = projects.switchProject(library, state, operation);
       libraryVersion = projects.persist(storage, next.library, next.draft, libraryVersion);
       library = next.library;
-      houseInMemory = false;
       detachCloud();
       applyProjectDraft(next.draft);
       fitCompactProject();
@@ -341,7 +352,7 @@
   }
 
   async function rememberCloudBinding() {
-    if (!cloudBinding || projects.active(library) || houseCopy?.readOnly || preserveInvalid) return;
+    if (!cloudBinding || projects.active(library) || preserveInvalid) return;
     const write = ++bindingWrite;
     const rawDraft = JSON.stringify(model.validate(state));
     const draftName = $("cloud-name").value;
@@ -359,10 +370,10 @@
     const draft = state;
     try {
       storedCloudBinding = storage.getItem(cloudBindingKey);
-      if (projects.active(library) || preserveInvalid || houseCopy || restore.issue) return;
+      if (projects.active(library) || preserveInvalid || restore.issue) return;
       const rawDraft = storage.getItem(model.key);
       if (rawDraft !== JSON.stringify(model.validate(draft))) return;
-      const resumed = await cloudApi.decodeBinding(storedCloudBinding, rawDraft, model.validate);
+      const resumed = await cloudApi.decodeBinding(storedCloudBinding, rawDraft, profiles.validate);
       if (!resumed || started !== cloudEpoch || state !== draft) return;
       cloudBinding = resumed;
       $("cloud-name").value = resumed.draftName ?? resumed.name;
@@ -507,7 +518,6 @@
         if (projects.active(library)) persistDevice(projects.switchProject(library, state, { kind: "new" }).library, state);
         cloudAutosave.reset();
         acceptCloudSave(project, input);
-        houseInMemory = false;
         renderProjects({ updateName: false });
       } catch {
         status("cloud-status", "Guardado online. Abrí el proyecto desde la lista para seguir editando esa versión.");
@@ -530,13 +540,12 @@
     if (state !== before || $("cloud-name").value !== input) {
       throw new Error("El diseño cambió mientras se abría el proyecto. Volvé a elegir Abrir online.");
     }
-    const draft = model.validate(project.data);
+    const draft = profiles.validate(project.data);
     const currentWasSaved = cloudBinding && !cloudApi.dirty(cloudBinding, model.validate(state), $("cloud-name").value);
     const archived = projects.active(library) || !currentWasSaved ?
       projects.switchProject(library, state, { kind: "new" }).library : library;
     persistDevice(archived, draft);
     detachCloud();
-    houseInMemory = false;
     applyProjectDraft(draft);
     fitCompactProject();
     cloudBinding = cloudApi.bind(project);
@@ -599,7 +608,7 @@
 
   renderProjects();
   renderCloud();
-  status("project-status", houseCopy?.issue || projectRestore.issue || projectRestore.notice || "", Boolean(projectRestore.issue && !houseCopy));
+  status("project-status", projectRestore.issue || projectRestore.notice || "", Boolean(projectRestore.issue));
   void cloudAction(async () => {
     await resumeCloudBinding();
     await refreshCloud();
@@ -657,6 +666,10 @@
 
   function wallName(key) {
     if (key.startsWith("internal:")) return partitionName(key.slice(9));
+    if (model.grid) {
+      const face = drawing.walls.find(wall => wall.key === key)?.face;
+      return { north: "Pared norte", south: "Pared sur", east: "Pared este", west: "Pared oeste" }[face] ?? "Pared";
+    }
     if (key.startsWith("left:")) return "Pared lateral izquierda";
     if (key.startsWith("right:")) return "Pared lateral derecha";
     return key === `end:${drawing.slot}` ? "Pared del frente" : "Pared del fondo";
@@ -726,7 +739,7 @@
     if (!drawing || !worldPoint) return;
     let point;
     try {
-      point = model.drawingPoint(drawing.slot, worldPoint);
+      point = model.drawingPoint(drawing.slot, worldPoint, state);
     } catch (error) {
       if (commit) status("draw-status", error.message, true);
       drawing.cursor = null;
@@ -792,7 +805,8 @@
     cancelWallDrawing();
     if (pendingSlot !== null) cancelPlacement();
     scene.endWalk();
-    const keyboard = { x: width / 2, z: (selected.slot + .5) * bay };
+    const { x, z } = model.bounds(selected);
+    const keyboard = { x: x + width / 2, z: z + bay / 2 };
     drawing = { mode, slot: selected.slot, anchor: null, cursor: null, draft: null, keyboard, walls: model.openingPlan(state), source: null };
     hoverSlot = null;
     canvas.style.cursor = "";
@@ -881,8 +895,9 @@
     if (drawing.mode !== "select") return markOpeningPoint(point, commit, hitRadius);
     drawing.keyboard = { x: point.x, z: point.z };
     if (commit) {
-      const z0 = drawing.slot * bay;
-      const visiblePieces = scenePieces.filter(piece => piece.z + piece.d / 2 >= z0 && piece.z - piece.d / 2 <= z0 + bay);
+      const cell = model.bounds(cellOf(drawing.slot));
+      const visiblePieces = scenePieces.filter(piece => piece.x + piece.w / 2 >= cell.x && piece.x - piece.w / 2 <= cell.right &&
+        piece.z + piece.d / 2 >= cell.z && piece.z - piece.d / 2 <= cell.far);
       drawing.selection = model.planSelection(drawing.walls, visiblePieces, point, hitRadius);
       status("draw-status", drawing.selection ? "" : "Tocá una pared, una abertura o un objeto.", !drawing.selection);
       renderPlanContext();
@@ -1073,37 +1088,40 @@
       }));
       $("module-select").value = state.selected;
       $("module-type").value = selected.type;
+      $("module-finish-field").hidden = !model.grid || (!model.enclosed(selected.type) && !model.partitionsFor(selected.slot, state.partitions).length);
+      $("module-finish").value = selected.finish ?? "claro";
       $("type-description").textContent = typeText[selected.type];
       const interior = model.enclosed(selected.type) ? ` · Interior de referencia ${number(width - model.wall * 2, 2)} × ${number(bay - model.wall * 2, 2)} m` : "";
-      const connected = space.count > 1 ? ` · ${unitCount(space.count)} conectados (${width} × ${space.count * bay} m nominales)` : "";
+      const connected = space.count > 1 ? ` · ${unitCount(space.count)} conectados` : "";
       $("space-measures").textContent = `${width} × ${bay} m nominales por módulo${interior}${connected}`;
       $("scene-label").textContent = `${model.label(selected.slot)} · ${model.types[selected.type]}`;
       const totals = model.totals(state.modules);
-      $("scene-metrics").textContent = `${unitCount(totals.count)} · ${totals.width} × ${totals.length} m · ${number(totals.area)} m² totales`;
-      $("scene-areas").textContent = `${number(totals.coveredArea)} m² cubiertos · ${number(totals.openArea)} m² abiertos · ${totals.frames} marcos`;
+      $("scene-metrics").textContent = `${unitCount(totals.count)} · ${totals.width} × ${totals.length} m · ${number(totals.area)} m² ${model.grid ? "ocupados" : "totales"}`;
+      $("scene-areas").textContent = `${number(totals.coveredArea)} m² cubiertos · ${number(totals.openArea)} m² abiertos · ${model.grid ? `${totals.columns} pilares` : `${totals.frames} marcos`}`;
       const range = $("join-range");
       const previousRange = range.value;
       joining = model.joinOptions(state);
       range.replaceChildren(...joining.map(({ first, last, count }) => new Option(
-        `${unitCount(count)} · ${model.label(first)} a ${model.label(last)}`, `${first}:${last}`,
+        model.grid ? `${model.types[cellOf(last).type]} · ${model.label(last)} · ${unitCount(count)} al unir` :
+          `${unitCount(count)} · ${model.label(first)} a ${model.label(last)}`, `${first}:${last}`,
       )));
       if (joining.some(({ first, last }) => previousRange === `${first}:${last}`)) range.value = previousRange;
       $("space-group").hidden = !joining.length && space.count === 1;
       range.disabled = !joining.length;
       $("join-space").disabled = !joining.length;
       $("split-space").disabled = space.count === 1;
-      $("add-module").disabled = state.modules.length === model.maxModules || pendingSlot !== null;
-      $("add-module").textContent = state.modules.length === model.maxModules ? "Límite de 30 módulos" : "Añadir módulo";
-      $("placement").hidden = pendingSlot === null;
       const slots = model.openSlots(state);
-      $("slot-start").checked = pendingSlot !== null && pendingSlot === slots[0];
-      $("slot-end").checked = pendingSlot !== null && pendingSlot === slots[1];
+      $("add-module").disabled = !slots.length || pendingSlot !== null;
+      $("add-module").textContent = state.modules.length === model.maxModules ? "Límite de 30 módulos" :
+        slots.length ? "Añadir módulo" : "Sin lados libres";
+      $("placement").hidden = pendingSlot === null;
+      if (pendingSlot !== null) renderDirections(slots);
 
     } else {
       $("step-count").textContent = `Tutorial · paso ${state.stage + 1} de ${model.stageTitles.length}`;
       $("step-title").textContent = model.stageTitles[state.stage];
-      $("step-description").textContent = stepText[state.stage];
-      $("next-stage").textContent = stepActions[state.stage];
+      $("step-description").textContent = (model.grid ? gridStepText : stepText)[state.stage];
+      $("next-stage").textContent = (model.grid ? gridStepActions : stepActions)[state.stage];
       $("previous-stage").disabled = state.stage === 0;
       [...$("step-list").children].forEach((item, index) => {
         item.classList.toggle("sim-done", index < state.stage);
@@ -1111,14 +1129,29 @@
         else item.removeAttribute("aria-current");
       });
       $("scene-label").textContent = `M01 · ${model.stageTitles[state.stage]}`;
-      $("scene-metrics").textContent = state.stage === 0 ? "En replanteo · 8 × 4 m previstos" : "En montaje · 8 × 4 m previstos";
+      $("scene-metrics").textContent = `${state.stage === 0 ? "En replanteo" : "En montaje"} · ${width} × ${bay} m previstos`;
       $("scene-areas").textContent = "";
     }
     renderMobileBuild();
     scene?.rebuild(pieces);
   }
 
+  function renderDirections(slots) {
+    $("placement-directions").replaceChildren(...slots.map(slot => {
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      Object.assign(input, { type: "radio", name: "position", checked: slot === pendingSlot });
+      input.addEventListener("change", () => {
+        preview(slot);
+        $("placement-directions").querySelector(":checked")?.focus({ preventScroll: true });
+      });
+      label.append(input, model.placementLabel(state, slot));
+      return label;
+    }));
+  }
+
   function preview(slot) {
+    if (!model.openSlots(state).includes(slot)) return;
     const start = pendingSlot === null;
     cancelWallDrawing();
 
@@ -1128,8 +1161,8 @@
     scene?.fit(true);
     render();
     if (compactMedia.matches) showMobileBuild("modules");
-    if (start) (slot === model.openSlots(state)[0] ? $("slot-start") : $("slot-end")).focus();
-    $("action-message").textContent = `Ubicación elegida: ${model.label(slot)}. Confirmá para colocar el módulo.`;
+    if (start) $("placement-directions").querySelector(":checked")?.focus();
+    $("action-message").textContent = `Ubicación elegida · ${model.placementLabel(state, slot)}. Confirmá para colocar el módulo.`;
   }
 
   function cancelPlacement() {
@@ -1180,6 +1213,7 @@
     update(next, `Uso de ${model.label(state.selected)} actualizado a ${model.types[type]}.`);
     status("type-update", changed ? "El nuevo uso incorpora su equipamiento inicial. Las aberturas personalizadas se conservan." : "");
   });
+  $("module-finish").addEventListener("change", event => update(model.refinish(state, event.target.value)));
   $("join-space").addEventListener("click", () => {
     const [first, last] = $("join-range").value.split(":").map(Number);
     const next = model.join(state, first, last);
@@ -1203,9 +1237,10 @@
     update(next, "Se restituyeron las divisiones. Cada módulo conserva su equipamiento.");
     $("join-range").focus();
   });
-  $("add-module").addEventListener("click", () => preview(model.openSlots(state)[1]));
-  $("slot-start").addEventListener("change", () => preview(model.openSlots(state)[0]));
-  $("slot-end").addEventListener("change", () => preview(model.openSlots(state)[1]));
+  $("add-module").addEventListener("click", () => {
+    const slots = model.openSlots(state);
+    preview(model.grid ? slots.find(slot => model.placementLabel(state, slot) === "Sur") ?? slots[0] : slots[1]);
+  });
   $("cancel-add").addEventListener("click", cancelPlacement);
   $("confirm-add").addEventListener("click", () => {
     const slot = pendingSlot;
@@ -1217,7 +1252,7 @@
     pendingSlot = null;
     hoverSlot = null;
     scene?.endWalk();
-    update(next, `${model.label(slot)} colocado.`);
+    update(next, `${model.label(next.selected)} colocado.`);
     if (compactMedia.matches) closeMobileBuild(canvas);
     else $("module-type").focus();
   });
@@ -1229,7 +1264,7 @@
       const interior = snapshot.modules.some(module => module.slot === snapshot.selected - 1) &&
         snapshot.modules.some(module => module.slot === snapshot.selected + 1);
       const consequence = snapshot.modules.length === 1 ?
-        "Se quitará su contenido y volverás al tutorial." : interior ?
+        "Se quitará su contenido y volverás al tutorial." : interior && !model.grid ?
           "Se quitará su contenido. Al unir las caras vecinas, tiene prioridad la pared personalizada del lado fijo." :
           "Se quitará su contenido.";
       if (!window.confirm(`¿Eliminar “${name}”? ${consequence}`)) return;
@@ -1469,6 +1504,7 @@
     const color = (shade, extra = {}) => new T.MeshStandardMaterial({ color: shade, roughness: .8, ...extra });
     const surfaces = {
       footing: color(0xaaa29a), column: color(0x9b6e50), frame: color(0xb77950), purlin: color(0x6a6b62),
+      hardware: color(0x536369, { metalness: .45, roughness: .38 }),
       stake: new T.MeshBasicMaterial({ color: 0xffa36a }),
       roof: color(0xb7b7aa, { metalness: .27, side: T.DoubleSide }),
       seam: color(0x757c73), glass: color(0x88d8cf, { opacity: .33, transparent: true, depthWrite: false, side: T.DoubleSide }),
@@ -1478,6 +1514,7 @@
       pond: color(0x4e9ea4, { metalness: .15, side: T.DoubleSide }),
       pool: color(0x258dce, { roughness: .25, metalness: .1 }),
       wall: color(0xc0ab90), wood: color(0x955e39), linen: color(0xe3dac5), upholstery: color(0x586e62),
+      wallClear: color(0xe1d8c9), wallWood: color(0x9e6b45), wallMetal: color(0xa2aaa7, { metalness: .45 }),
       window: color(0x97d5e1, { opacity: .54, transparent: true, depthWrite: false }),
       ceramic: color(0xe2ded1), dark: color(0x363a36), car: color(0x487d8d), black: color(0x202322),
       highlight: new T.LineBasicMaterial({ color: 0xffa36a }),
@@ -1539,10 +1576,10 @@
       return mesh(geo, material, group);
     }
 
-    function outline(slot, material, count = 1) {
-      const z = slot * bay;
+    function outline(module, material, count = 1) {
+      const { x, z, right } = model.bounds(module);
       const end = z + count * bay;
-      const points = [[0, z], [width, z], [width, end], [0, end], [0, z]];
+      const points = [[x, z], [right, z], [right, end], [x, end], [x, z]];
       const geometry = new T.BufferGeometry().setFromPoints(points.map(([x, zz]) => new T.Vector3(x, .033, zz)));
       const line = new T.Line(geometry, material);
       line.computeLineDistances();
@@ -1550,48 +1587,58 @@
       marks.add(line);
     }
 
-    function addFrame(slot) {
-      const z = slot * bay;
-      if (state.stage === 0) {
-        for (const x of [0, width]) box(x, .045, z, .15, .09, .15, surfaces.stake);
-      } else {
-        for (const piece of model.supports([slot])) {
-          if (piece.kind === "footing" || state.stage >= 2) {
-            box(piece.x, piece.base + piece.h / 2, piece.z, piece.w, piece.h, piece.d, surfaces[piece.kind]);
+    function addSupports(supports) {
+      for (const piece of supports) {
+        if (state.stage === 0 && piece.kind === "footing") box(piece.x, .045, piece.z, .15, .09, .15, surfaces.stake);
+        if (state.stage >= (piece.kind === "footing" ? 1 : 2)) {
+          box(piece.x, piece.base + piece.h / 2, piece.z, piece.w, piece.h, piece.d, surfaces[piece.kind]);
+        }
+        if (model.grid && state.stage >= 3 && piece.kind === "column") {
+          const hardware = box(piece.x, eave + .025, piece.z, .31, .08, .29, surfaces.hardware);
+          hardware.userData.planOccluder = true;
+          for (const offset of [-.126, .126]) {
+            const flange = box(piece.x + offset, eave + .115, piece.z, .055, .15, .29, surfaces.hardware);
+            flange.userData.planOccluder = true;
           }
         }
       }
-      if (state.stage >= 3) {
+    }
+
+    function addFrame(frame, nearbyFrames) {
+      const { x, z, right } = model.frameBounds(frame);
+      if (state.stage >= (model.grid ? 5 : 3)) {
+        const leftReach = nearbyFrames.some(other => other.z === z && other.right === x) ? 0 : -overhang;
+        const rightReach = nearbyFrames.some(other => other.z === z && other.x === right) ? width : width + overhang;
         const start = solid.children.length;
-        beam(-overhang, model.roofHeight(-overhang), z, width / 2, ridge, z, .15, surfaces.frame);
-        beam(width / 2, ridge, z, width + overhang, model.roofHeight(width + overhang), z, .15, surfaces.frame);
+        beam(x + leftReach, model.roofHeight(leftReach), z, x + width / 2, ridge, z, .15, surfaces.frame);
+        beam(x + width / 2, ridge, z, x + rightReach, model.roofHeight(rightReach), z, .15, surfaces.frame);
         for (const part of solid.children.slice(start)) part.userData.planOccluder = true;
       }
     }
 
-    function addRoof(z, material, ridges) {
-      for (const [xa, xb] of [[-overhang, width / 2], [width / 2, width + overhang]]) {
-        quad(xa, xb, z, z + bay, model.roofSkinHeight(xa), model.roofSkinHeight(xb), material);
+    function addRoof(x, z, left, right, material, ridges) {
+      for (const [xa, xb] of [[left, width / 2], [width / 2, right]]) {
+        quad(x + xa, x + xb, z, z + bay, model.roofSkinHeight(xa), model.roofSkinHeight(xb), material);
         if (ridges) {
           for (let zz = z + .18; zz < z + bay; zz += .32) {
-            beam(xa, model.roofHeight(xa) + .11, zz, xb, model.roofHeight(xb) + .11, zz, .018, surfaces.seam);
+            beam(x + xa, model.roofHeight(xa) + .11, zz, x + xb, model.roofHeight(xb) + .11, zz, .018, surfaces.seam);
           }
         }
       }
     }
 
-    function addSolar(z) {
-      for (const [xa, xb] of [[4.6, 6.45], [6.58, 8.43]]) {
-        for (let panel = 0; panel < 3; panel++) {
+    function addSolar(originX, z) {
+      for (const [xa, xb] of (model.grid ? [[3.3, 4.49], [4.61, 5.8]] : [[4.6, 6.45], [6.58, 8.43]])) {
+        for (let panel = 0; panel < (model.grid ? 2 : 3); panel++) {
           const za = z + .27 + panel * 1.2;
           const zb = za + 1.03;
           const ya = model.roofHeight(xa) + .16;
           const yb = model.roofHeight(xb) + .16;
-          quad(xa, xb, za, zb, ya, yb, surfaces.solar);
-          beam(xa, ya + .01, (za + zb) / 2, xb, yb + .01, (za + zb) / 2, .027, surfaces.solarGrid);
+          quad(originX + xa, originX + xb, za, zb, ya, yb, surfaces.solar);
+          beam(originX + xa, ya + .01, (za + zb) / 2, originX + xb, yb + .01, (za + zb) / 2, .027, surfaces.solarGrid);
           for (const fraction of [1 / 3, 2 / 3]) {
             const x = xa + (xb - xa) * fraction;
-            beam(x, model.roofHeight(x) + .17, za, x, model.roofHeight(x) + .17, zb, .027, surfaces.solarGrid);
+            beam(originX + x, model.roofHeight(x) + .17, za, originX + x, model.roofHeight(x) + .17, zb, .027, surfaces.solarGrid);
           }
         }
       }
@@ -1632,7 +1679,32 @@
       }
     }
 
-    function objectParts({ kind: itemKind, renderKind: kind = itemKind, x, z, w, d, h, base, roofProfile, material, axis }, group = solid) {
+    function finishWall(geometry, faces) {
+      if (!faces) return surfaces.wall;
+      const materials = [surfaces.wall, surfaces.wallClear, surfaces.wallWood, surfaces.wallMetal];
+      const finishIndex = { claro: 1, madera: 2, chapa: 3 };
+      const normals = geometry.getAttribute("normal");
+      const indices = geometry.getIndex();
+      const count = indices?.count ?? normals.count;
+      geometry.clearGroups();
+      let last = -1;
+      let start = 0;
+      for (let triangle = 0; triangle < count; triangle += 3) {
+        const vertex = indices ? indices.getX(triangle) : triangle;
+        const nx = normals.getX(vertex);
+        const nz = normals.getZ(vertex);
+        const side = Math.abs(nx) > .99 ? (nx > 0 ? "px" : "nx") : Math.abs(nz) > .99 ? (nz > 0 ? "pz" : "nz") : "";
+        const material = finishIndex[faces[side]] ?? 0;
+        if (material === last) continue;
+        if (last >= 0) geometry.addGroup(start, triangle - start, last);
+        start = triangle;
+        last = material;
+      }
+      if (last >= 0) geometry.addGroup(start, count - start, last);
+      return materials;
+    }
+
+    function objectParts({ kind: itemKind, renderKind: kind = itemKind, x, z, w, d, h, base, roofProfile, material, axis, finishFaces }, group = solid) {
       if (material === "mesh" && kind !== "window") {
         wireFence(x, z, w, d, h, base, axis, group);
         return;
@@ -1643,7 +1715,8 @@
         for (const [profileX, profileY] of roofProfile) shape.lineTo(profileX, profileY);
         shape.lineTo(roofProfile.at(-1)[0], base);
         shape.closePath();
-        const wallMesh = mesh(new T.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false }), surfaces.wall, group);
+        const geometry = new T.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false });
+        const wallMesh = mesh(geometry, finishWall(geometry, finishFaces), group);
         wallMesh.position.z = z - d / 2;
         return;
       }
@@ -1657,9 +1730,11 @@
       const top = surface => part(surface, 1, .09, 1, 0, .91);
       switch (kind) {
         case "wall":
-        case "lintel":
-          part("wall", 1, 1, 1);
+        case "lintel": {
+          const geometry = new T.BoxGeometry(w, h, d);
+          mesh(geometry, finishWall(geometry, finishFaces), group).position.set(x, base + h / 2, z);
           break;
+        }
         case "window":
           part("window", 1, 1, 1);
           if (w > d) {
@@ -1800,22 +1875,30 @@
       }
     }
 
-    function addBay({ slot, type }) {
-      const z = slot * bay;
-      const ground = type === "frutal" ? surfaces.soil : !model.covered(type) || model.enclosed(type) ? surfaces.court : surfaces.base;
-      quad(0, width, z, z + bay, -.02, -.02, ground);
+    function addBay(module) {
+      const { slot, type, col, row } = module;
+      const { x, z, right, far } = model.bounds(module);
+      const side = offset => model.grid && state.modules.find(other => other.col === col + offset && other.row === row && model.structural(other.type));
+      const west = side(-1);
+      const east = side(1);
+      const leftReach = west ? 0 : -overhang;
+      const rightReach = east ? width : width + overhang;
+      const ground = ["frutal", "cultivo"].includes(type) ? surfaces.soil : !model.covered(type) || model.enclosed(type) ? surfaces.court : surfaces.base;
+      quad(x, right, z, far, -.02, -.02, ground);
       const firstPickable = solid.children.length;
-      if (state.stage >= 3 && model.structural(type)) beam(width / 2, ridge, z, width / 2, ridge, z + bay, .095, surfaces.frame);
-      if (state.stage >= 4 && type === "patio") {
-        for (const x of [0, width]) beam(x, eave, z, x, eave, z + bay, .13, surfaces.frame);
+      if (state.stage >= (model.grid ? 5 : 3) && model.structural(type)) {
+        beam(x + width / 2, ridge, z, x + width / 2, ridge, far, .095, surfaces.frame);
       }
-      if (state.stage >= 4 && model.covered(type)) {
-        for (const x of [-overhang, 0, 2, 6, width, width + overhang]) {
-          const y = model.roofHeight(x) + .015;
-          beam(x, y, z, x, y, z + bay, .065, surfaces.purlin);
+      if (state.stage >= 4 && (model.grid ? model.structural(type) : type === "patio")) {
+        for (const edge of west ? [right] : [x, right]) beam(edge, eave, z, edge, eave, far, .13, surfaces.frame);
+      }
+      if (state.stage >= (model.grid ? 5 : 4) && model.covered(type)) {
+        for (const localX of new Set([leftReach, 0, width / 4, width * 3 / 4, width, rightReach])) {
+          const y = model.roofHeight(localX) + .015;
+          beam(x + localX, y, z, x + localX, y, far, .065, surfaces.purlin);
         }
         for (const [xa, xb] of [[0, width / 2], [width / 2, width]]) {
-          beam(xa, model.roofHeight(xa) - .06, z, xb, model.roofHeight(xb) - .06, z + bay, .038, surfaces.purlin);
+          beam(x + xa, model.roofHeight(xa) - .06, z, x + xb, model.roofHeight(xb) - .06, far, .038, surfaces.purlin);
         }
       }
       if (state.stage < model.lastStage) return;
@@ -1823,9 +1906,9 @@
       for (const part of framing) part.userData.planOccluder = true;
       trackPicking(framing, slot);
       const firstRoof = solid.children.length;
-      if (["chapa", "solar", "granja"].includes(type) || model.enclosed(type)) addRoof(z, surfaces.roof, true);
-      if (["transparente", "hidroponia", "acuaponia"].includes(type)) addRoof(z, surfaces.glass, false);
-      if (type === "solar") addSolar(z);
+      if (["chapa", "solar", "granja", "gallinero"].includes(type) || model.enclosed(type)) addRoof(x, z, leftReach, rightReach, surfaces.roof, true);
+      if (["transparente", "hidroponia", "acuaponia"].includes(type)) addRoof(x, z, leftReach, rightReach, surfaces.glass, false);
+      if (type === "solar") addSolar(x, z);
       trackPicking(solid.children.slice(firstRoof), slot, "roofHidden");
     }
 
@@ -1836,27 +1919,31 @@
         return;
       }
       const selected = model.selectedSpace(state);
-      outline(selected?.first ?? 0, surfaces.highlight, selected?.count);
+      if (model.grid) for (const module of selected?.members ?? [origin]) outline(module, surfaces.highlight);
+      else outline(cellOf(selected?.first ?? 0), surfaces.highlight, selected?.count);
       for (const slot of model.openSlots(state)) {
-        outline(slot, slot === pendingSlot ? surfaces.highlight : surfaces.slot);
+        const module = model.placement(slot);
+        outline(module, slot === pendingSlot ? surfaces.highlight : surfaces.slot);
         if (slot === pendingSlot || slot === hoverSlot) {
-          quad(0, width, slot * bay, (slot + 1) * bay, .015, .015, slot === pendingSlot ? surfaces.preview : surfaces.hover, marks);
+          const { x, z, right, far } = model.bounds(module);
+          quad(x, right, z, far, .015, .015, slot === pendingSlot ? surfaces.preview : surfaces.hover, marks);
         }
       }
     }
 
     function drawWallPlan() {
-      const z0 = drawing.slot * bay;
-      quad(0, width, z0, z0 + bay, .02, .02, surfaces.planFloor, marks);
-      outline(drawing.slot, surfaces.highlight);
+      const module = cellOf(drawing.slot);
+      const { x: x0, z: z0, right: x1, far: z1 } = model.bounds(module);
+      quad(x0, x1, z0, z1, .02, .02, surfaces.planFloor, marks);
+      outline(module, surfaces.highlight);
       const gridPoints = [];
-      for (let x = 1; x < width; x++) gridPoints.push(new T.Vector3(x, .028, z0), new T.Vector3(x, .028, z0 + bay));
-      for (let z = 1; z < bay; z++) gridPoints.push(new T.Vector3(0, .028, z0 + z), new T.Vector3(width, .028, z0 + z));
+      for (let x = x0 + 1; x < x1; x++) gridPoints.push(new T.Vector3(x, .028, z0), new T.Vector3(x, .028, z1));
+      for (let z = z0 + 1; z < z1; z++) gridPoints.push(new T.Vector3(x0, .028, z), new T.Vector3(x1, .028, z));
       marks.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(gridPoints), surfaces.planGrid));
       for (const piece of walkObstacles) {
         if (piece.kind !== "wall" || piece.base !== 0) continue;
-        const left = Math.max(0, piece.x - piece.w / 2);
-        const right = Math.min(width, piece.x + piece.w / 2);
+        const left = Math.max(x0, piece.x - piece.w / 2);
+        const right = Math.min(x1, piece.x + piece.w / 2);
         const near = Math.max(z0, piece.z - piece.d / 2);
         const far = Math.min(z0 + bay, piece.z + piece.d / 2);
         const selected = drawing.selection?.kind === "partition" && drawing.selection.id === piece.partition;
@@ -1867,7 +1954,7 @@
       const mark = (x, z, material, radius = .09) => {
         const dot = mesh(new T.CircleGeometry(radius, 18), material, marks);
         dot.rotateX(-Math.PI / 2);
-        dot.position.set(x, .066, z0 + z);
+        dot.position.set(x0 + x, .066, z0 + z);
       };
       const object = drawing.selection?.kind === "object" ? selectionDetails(drawing.selection) : null;
       if (object) objectMark(object.x, object.z, object.w, object.d, surfaces.highlight);
@@ -1901,7 +1988,7 @@
           const { wall, center, width, valid } = drawing.draft;
           stripe(wall, center, width, .27, valid ? surfaces.planOpeningValid : surfaces.planOpeningInvalid, 3);
         } else if (!drawing.marker) {
-          mark(drawing.keyboard.x, drawing.keyboard.z - z0, surfaces.planPoint, .055);
+          mark(drawing.keyboard.x - x0, drawing.keyboard.z - z0, surfaces.planPoint, .055);
         }
         const selectedWall = drawing.selection?.kind === "wall" ? selectionDetails(drawing.selection) : null;
         const wallFocus = drawing.eraseTarget ?? selectedWall;
@@ -1920,8 +2007,8 @@
       const { x, z, axis, length } = draft.value;
       const material = draft.valid ? surfaces.planValid : surfaces.planInvalid;
       const half = model.wall / 2;
-      if (length > 0 && axis === "x") quad(x, x + length, z0 + z - half, z0 + z + half, .053, .053, material, marks);
-      else if (length > 0) quad(x - half, x + half, z0 + z, z0 + z + length, .053, .053, material, marks);
+      if (length > 0 && axis === "x") quad(x0 + x, x0 + x + length, z0 + z - half, z0 + z + half, .053, .053, material, marks);
+      else if (length > 0) quad(x0 + x - half, x0 + x + half, z0 + z, z0 + z + length, .053, .053, material, marks);
       mark(x, z, material, .12);
       mark(axis === "x" ? x + length : x, axis === "z" ? z + length : z, material, .12);
     }
@@ -1948,21 +2035,22 @@
     const azimuthWrap = azimuth => Math.atan2(Math.sin(azimuth), Math.cos(azimuth));
 
     function fitted(includeOpen = false) {
-      const slots = state.modules.map(module => module.slot);
-      if (!slots.length) slots.push(0);
-      if (includeOpen) slots.push(...model.openSlots(state));
-      const span = (Math.max(...slots) - Math.min(...slots) + 1) * bay;
+      const modules = state.modules.length ? [...state.modules] : [origin];
+      if (includeOpen) modules.push(...model.openSlots(state).map(model.placement));
+      const { x, z, right, far } = model.boundsOf(modules);
       const aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1);
       const vertical = Math.tan(camera.fov * Math.PI / 360);
-      const radius = Math.hypot(width / 2 + overhang, span / 2, ridge / 2);
+      const radius = Math.hypot((right - x) / 2 + overhang, (far - z) / 2, ridge / 2);
       return {
         azimuth: .76, elevation: .65, distance: clamp(radius / (vertical * Math.min(aspect, 1)) + 3, 4, 300),
-        x: width / 2, y: ridge * .40, z: (Math.min(...slots) + Math.max(...slots) + 1) * bay / 2,
+        x: (x + right) / 2, y: ridge * .40, z: (z + far) / 2,
       };
     }
 
     function positionPlanCamera(aspect, canvasHeight) {
-      const z = (drawing.slot + .5) * bay;
+      const cell = model.bounds(cellOf(drawing.slot));
+      const x = cell.x + width / 2;
+      const z = cell.z + bay / 2;
       const span = Math.max((width + 1) / aspect, bay + 3.8);
       planScale = span / canvasHeight;
       const height = span / (2 * Math.tan(camera.fov * Math.PI / 360));
@@ -1971,8 +2059,8 @@
         camera.updateProjectionMatrix();
       }
       camera.up.set(0, 0, -1);
-      camera.position.set(width / 2, height, z);
-      camera.lookAt(width / 2, 0, z);
+      camera.position.set(x, height, z);
+      camera.lookAt(x, 0, z);
     }
 
     function draw(timestamp = performance.now()) {
@@ -2062,7 +2150,8 @@
 
     function centerSelected() {
       if (walker) return;
-      view = { ...view, x: width / 2, z: (state.selected + .5) * bay, y: ridge * .4 };
+      const { x, z } = selectedBounds();
+      view = { ...view, x: x + width / 2, z: z + bay / 2, y: ridge * .4 };
       changed();
     }
 
@@ -2108,15 +2197,17 @@
 
     function startWalk() {
       if (!contextAvailable || state.stage < model.lastStage) return;
-      const middle = (state.modules[0].slot + state.modules.at(-1).slot) / 2;
-      const towardEnd = state.selected <= middle;
-      const start = state.selected * bay;
-      const preferred = { x: model.corridor.center, z: start + (towardEnd ? .65 : bay - .65) };
+      const { x: left, z: start, right } = selectedBounds();
+      const bounds = model.boundsOf(state.modules);
+      const towardEnd = start + bay / 2 <= (bounds.z + bounds.far) / 2;
+      const preferred = { x: left + model.corridor.center, z: start + (towardEnd ? .65 : bay - .65) };
       const candidates = [preferred];
-      for (const z of [preferred.z, start + .65, start + 1.3, start + 2, start + 2.7, start + 3.35]) {
-        for (const x of [7, 6.5, 5.5, 4.5, 3.5, 2.5, 1.5, .55, 8.6]) candidates.push({ x, z });
+      for (const z of [preferred.z, start + .55, start + bay * .33, start + bay / 2, start + bay * .67, start + bay - .55]) {
+        for (const offset of [model.corridor.center, width - .55, width * .75, width * .62, width / 2, width * .38, width * .25, .55]) {
+          candidates.push({ x: left + offset, z });
+        }
       }
-      const position = candidates.find(point => !model.blocked(point.x, point.z, walkObstacles)) ?? { x: 9.2, z: preferred.z };
+      const position = candidates.find(point => !model.blocked(point.x, point.z, walkObstacles)) ?? { x: right + 1.2, z: preferred.z };
       walker = {
         ...position,
         yaw: towardEnd ? Math.PI : 0,
@@ -2242,9 +2333,10 @@
           const [dx, dz] = steps[event.key];
           const step = event.shiftKey ? .5 : .1;
           const { x, z } = drawing.keyboard;
+          const cell = model.bounds(cellOf(drawing.slot));
           markPlanPoint({
-            x: clamp(x + dx * step, 0, width),
-            z: clamp(z + dz * step, drawing.slot * bay, (drawing.slot + 1) * bay),
+            x: clamp(x + dx * step, cell.x, cell.right),
+            z: clamp(z + dz * step, cell.z, cell.far),
           }, false);
         }
         return;
@@ -2321,6 +2413,14 @@
     function pick(event) {
       const point = rayGround(event);
       if (!point) return {};
+      if (model.grid) {
+        const cell = model.pointCell(point.x, point.z);
+        const hit = ray.intersectObjects(pickTargets.filter(target => target.visible), false)[0];
+        if (hit && hit.distance < ray.ray.origin.distanceTo(point)) return { module: hit.object.userData.slot };
+        if (model.openSlots(state).includes(cell)) return { slot: cell };
+        const module = state.modules.find(module => model.pointCell(module.col * width, module.row * bay) === cell);
+        return module ? { module: module.slot } : {};
+      }
       const groundSlot = point.x >= 0 && point.x <= width ? Math.floor(point.z / bay) : null;
       const hit = ray.intersectObjects(pickTargets.filter(target => target.visible), false)[0];
       if (hit && hit.distance < ray.ray.origin.distanceTo(point)) {
@@ -2465,9 +2565,12 @@
       rebuild(pieces) {
         clear(solid);
         pickTargets.length = 0;
-        const bays = state.modules.length ? state.modules : [{ slot: 0 }];
+        const bays = state.modules.length ? state.modules : [origin];
         const frameSlots = model.frames(bays);
-        for (const slot of frameSlots) addFrame(slot);
+        const supports = model.supports(frameSlots);
+        const nearbyFrames = frameSlots.map(model.frameBounds);
+        addSupports(supports);
+        for (const frame of frameSlots) addFrame(frame, nearbyFrames);
         for (const module of bays) addBay(module);
         for (const piece of pieces) {
           if (piece.id) {
@@ -2481,10 +2584,10 @@
           } else {
             const start = solid.children.length;
             objectParts(piece);
-            trackPicking(solid.children.slice(start), Math.floor(piece.z / bay), "wallsHidden");
+            trackPicking(solid.children.slice(start), piece.owner ?? Math.floor(piece.z / bay), "wallsHidden");
           }
         }
-        walkObstacles = model.obstacles([...model.supports(frameSlots), ...pieces]);
+        walkObstacles = model.obstacles([...supports, ...pieces]);
         if (walker && model.blocked(walker.x, walker.z, walkObstacles)) startWalk();
         drawMarks();
         layers();

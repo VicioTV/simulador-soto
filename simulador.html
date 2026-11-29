@@ -6,21 +6,21 @@
   <meta name="color-scheme" content="dark">
   <title>Simulador 3D · Proyecto Soto</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="css/site.css?v=89d21455eb45">
-  <link rel="stylesheet" href="css/simulator.css?v=89d21455eb45">
-  <script src="assets/vendor/three-0.160.0.min.js?v=89d21455eb45" defer></script>
-  <script src="js/simulator-model.js?v=89d21455eb45" defer></script>
-  <script src="js/simulator-projects.js?v=89d21455eb45" defer></script>
-  <script src="js/published-house.js?v=89d21455eb45" defer></script>
-  <script src="js/cloud-projects.js?v=89d21455eb45" defer></script>
-  <script src="js/walk-input.js?v=89d21455eb45" defer></script>
+  <link rel="stylesheet" href="css/site.css?v=6d1646cfd4d7">
+  <link rel="stylesheet" href="css/simulator.css?v=6d1646cfd4d7">
+  <script src="assets/vendor/three-0.160.0.min.js?v=6d1646cfd4d7" defer></script>
+  <script src="js/simulator-model.js?v=6d1646cfd4d7" defer></script>
+  <script src="js/simulator-projects.js?v=6d1646cfd4d7" defer></script>
+  <script src="js/published-house.js?v=6d1646cfd4d7" defer></script>
+  <script src="js/cloud-projects.js?v=6d1646cfd4d7" defer></script>
+  <script src="js/walk-input.js?v=6d1646cfd4d7" defer></script>
   <script>window.SotoCloudApiOrigin="https://simulador-soto.rodriguez26lucas.chatgpt.site";</script>
-  <script src="js/simulator.js?v=89d21455eb45" defer></script>
+  <script src="js/simulator.js?v=6d1646cfd4d7" defer></script>
 </head>
 <body class="simulator">
   <header class="sim-header">
     <h1>Simulador 3D</h1>
-    <span class="sim-dimensions">M01 · 8 × 4&nbsp;m</span>
+    <span class="sim-dimensions">M01 · 6 × 3&nbsp;m</span>
     <span id="mobile-cloud" class="sim-mobile-cloud" hidden></span>
     <div id="mobile-metrics" class="sim-mobile-metrics"></div>
     <section id="mobile-view-tools" class="sim-view-tools" aria-label="Controles de vista" hidden></section>
@@ -102,6 +102,10 @@
             <label for="module-type">Uso del módulo</label>
             <select class="sim-button" id="module-type"></select>
           </div>
+          <div id="module-finish-field" hidden>
+            <label for="module-finish">Acabado interior</label>
+            <select class="sim-button" id="module-finish"></select>
+          </div>
         </div>
         <p id="space-measures" class="sim-measures"></p>
         <p id="type-description"></p>
@@ -124,8 +128,7 @@
         </div>
         <fieldset id="placement" hidden>
           <legend>Ubicación del nuevo módulo</legend>
-          <label><input type="radio" name="position" id="slot-start"> Extremo inicial</label>
-          <label><input type="radio" name="position" id="slot-end"> Extremo final</label>
+          <div id="placement-directions"></div>
           <div class="sim-actions">
             <button class="sim-button sim-primary" id="confirm-add" type="button">Colocar módulo</button>
             <button class="sim-button" id="cancel-add" type="button">Cancelar</button>

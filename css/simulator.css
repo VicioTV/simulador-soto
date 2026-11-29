@@ -359,9 +359,9 @@
 .sim-build-tools #join-hint, .sim-build-tools label[for="join-range"] { display: none; }
 .sim-build-tools .sim-editor-note, .sim-build-tools .sim-status { font-size: .875rem; overflow-wrap: anywhere; }
 .sim-build-tools .sim-status { color: var(--error); }
-.sim-build-tools .sim-module-selectors { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem; }
+.sim-build-tools .sim-module-selectors { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; }
+.sim-build-tools .sim-module-selectors:has(#module-finish-field:not([hidden])) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sim-build-tools .sim-module-selectors > div { min-width: 0; }
-.sim-build-tools .sim-module-selectors > div:only-child { grid-column: 1 / -1; }
 .sim-build-tools label { font-size: .875rem; }
 .sim-build-tools select {
   width: 100%;
@@ -396,6 +396,7 @@
 }
 .sim-build-tools #placement label { display: flex; align-items: center; gap: .3rem; min-height: 44px; }
 .sim-build-tools #placement input { width: 1rem; height: 1rem; min-height: 0; padding: 0; accent-color: var(--accent); }
+#placement-directions { display: flex; flex-wrap: wrap; gap: 0 .65rem; }
 .sim-build-tools #placement .sim-actions { flex-basis: 100%; }
 .sim-build-tools legend { font-size: .875rem; }
 .sim-build-undo:has(button:not([hidden])) { margin-bottom: .25rem; }

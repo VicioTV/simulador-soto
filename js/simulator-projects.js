@@ -135,7 +135,7 @@
     }
     const current = active(library);
     const snapshot = model.validate(draft);
-    const pristine = JSON.stringify(snapshot) === JSON.stringify(model.initial());
+    const pristine = JSON.stringify(snapshot) === JSON.stringify(model.forProject(snapshot).initial());
     const archived = current || !pristine ? saveProject(library, snapshot,
       current?.name ?? uniqueName(library, `Proyecto ${library.nextId}`), { now }) : library;
     if (operation.kind === "new") return { library: { ...archived, activeId: null }, draft: model.initial() };
