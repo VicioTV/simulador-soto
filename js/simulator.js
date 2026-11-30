@@ -233,28 +233,11 @@
     $("storage-message").textContent = "";
   }
 
-  function renderProjects({ selectId, updateName = true } = {}) {
+  function renderProjects({ updateName = true } = {}) {
     const current = projects.active(library);
-    const name = current?.name ?? "";
-    $("project-current").textContent = `Proyecto actual · ${name || "Sin nombre"}`;
-    if (updateName) {
-      $("project-name").value = name;
-      if (!cloudBinding) $("cloud-name").value = name || firstSave.name || cloudApi.defaultProjectName;
-    }
-    const list = $("project-list");
-    const selection = list.value;
-    list.replaceChildren(new Option("Elegí un proyecto", ""),
-      ...[...library.items].sort((a, b) => a.name.localeCompare(b.name, "es")).map(item => new Option(item.name, item.id)));
-    list.value = selectId ?? (library.items.some(item => item.id === selection) ? selection : current?.id ?? "");
-    updateProjectActions();
-    renderHeaderProjects();
-  }
-
-  function updateProjectActions() {
-    const selected = $("project-list").value;
-    $("project-open").disabled = !selected;
-    $("project-delete").disabled = !selected;
-    $("project-undo-delete").disabled = !library.deletedProject;
+    if (updateName && !cloudBinding) $("cloud-name").value = current?.name || firstSave.name || cloudApi.defaultProjectName;
+    cloudActions();
+    renderCloudCurrent();
   }
 
   function requireProjectStorage() {
@@ -266,7 +249,7 @@
     if (foreignProject) return;
     try {
       requireProjectStorage();
-      const input = $("project-name").value;
+      const input = $("cloud-name").value;
       const next = projects.saveProject(library, state, copy && !input.trim() ? "Proyecto" : input, { copy });
       libraryVersion = projects.persist(storage, next, state, libraryVersion);
       if (library.activeId !== next.activeId) {
@@ -276,9 +259,10 @@
       library = next;
       renderProjects();
       $("storage-message").textContent = "";
-      status("project-status", `Proyecto guardado · ${projects.active(library).name}`);
+      status("project-status", copy ? `Copia guardada · ${projects.active(library).name}` : "");
     } catch (error) {
       status("project-status", error.message, true);
+      renderProjects();
     }
   }
 
@@ -324,55 +308,12 @@
     }
   }
 
-  $("project-form").addEventListener("submit", event => {
-    event.preventDefault();
-    saveNamedProject();
-  });
-  $("project-copy").addEventListener("click", () => saveNamedProject(true));
   $("project-new").addEventListener("click", () => void switchProjectView(
     () => changeProject({ kind: "new" }, "Nuevo proyecto abierto.")));
-  $("project-list").addEventListener("change", updateProjectActions);
-  $("project-open").addEventListener("click", () => {
-    const id = $("project-list").value;
-    if (id && id !== library.activeId) void switchProjectView(() => changeProject({ kind: "open", id }, "Proyecto abierto"));
-  });
-  $("project-delete").addEventListener("click", () => {
-    try {
-      requireProjectStorage();
-      const target = library.items.find(item => item.id === $("project-list").value);
-      if (!target || !window.confirm(`¿Eliminar “${target.name}”? Podés deshacer la última eliminación.`)) return;
-      const next = projects.deleteProject(library, state, target.id);
-      libraryVersion = projects.persist(storage, next.library, next.draft, libraryVersion);
-      library = next.library;
-      if (next.draft) {
-        detachCloud();
-        applyProjectDraft(next.draft);
-        fitCompactProject();
-      }
-      renderProjects({ selectId: "", updateName: Boolean(next.draft) });
-      status("project-status", `Proyecto eliminado · ${target.name}`);
-      $("project-undo-delete").focus({ preventScroll: true });
-    } catch (error) {
-      status("project-status", error.message, true);
-    }
-  });
-  $("project-undo-delete").addEventListener("click", () => {
-    try {
-      requireProjectStorage();
-      const next = projects.restoreDeleted(library);
-      libraryVersion = projects.persist(storage, next.library, undefined, libraryVersion);
-      library = next.library;
-      renderProjects({ selectId: next.project.id, updateName: false });
-      status("project-status", `Proyecto restaurado · ${next.project.name}`);
-      $("project-open").focus({ preventScroll: true });
-    } catch (error) {
-      status("project-status", error.message, true);
-    }
-  });
 
   $("project-export").addEventListener("click", () => {
     try {
-      const name = projects.active(library)?.name ?? ($("project-name").value.trim() || "Sin nombre");
+      const name = $("cloud-name").value.trim() || cloudApi.defaultProjectName;
       const backup = projects.backup(name, state);
       const url = URL.createObjectURL(new Blob([backup], { type: "application/json" }));
       const link = document.createElement("a");
@@ -396,7 +337,7 @@
     try {
       if (file.size > projects.maxBytes) throw new Error("El archivo supera el límite de 2 MB.");
       const imported = projects.parseBackup(await file.text());
-      changeProject({ kind: "import", ...imported }, "Respaldo importado");
+      await switchProjectView(() => changeProject({ kind: "import", ...imported }, "Respaldo importado"));
     } catch (error) {
       status("project-status", error.message, true);
     }
@@ -462,7 +403,7 @@
     $("profile-name").textContent = person.name;
     $("cloud-current").textContent = foreignProject ?
       `${foreignProject.name} · ${foreignProject.folderName ?? "Sin asignar"} · Sólo lectura` : cloudBinding ?
-      `${cloudBinding.name} · ${labels[cloudSavePhase] ?? labels.saved}` :
+      labels[cloudSavePhase] ?? labels.saved : projects.active(library) ? "Guardado en este dispositivo" :
       (firstSaveError?.message && firstSavePhase === "invalid" ? firstSaveError.message : labels[firstSavePhase]) ??
       "Se guarda en tu carpeta al empezar a construir.";
     const pill = $("mobile-cloud");
@@ -476,7 +417,6 @@
     pill.hidden = !foreignProject && (!compactMedia.matches || (!cloudBinding && !firstSavePhase));
     $("cloud-form").hidden = Boolean(foreignProject);
     $("foreign-actions").hidden = !foreignProject;
-    $("device-projects").hidden = Boolean(foreignProject);
     renderHeaderProjects();
   }
 
@@ -527,17 +467,40 @@
     $("folder-list").disabled = cloudBusy;
     $("cloud-list").disabled = cloudBusy;
     $("cloud-open").disabled = cloudBusy || !selected;
-    $("cloud-delete").disabled = cloudBusy || Boolean(foreignProject) || !cloudApi.owns(person, selected);
-    for (const id of ["cloud-save", "cloud-copy", "cloud-restore"]) $(id).disabled = cloudBusy || Boolean(foreignProject);
+    const active = activeProject();
+    const undo = deletedProject();
+    const busy = cloudBusy || projectSwitching || folderSwitching;
+    $("cloud-delete").hidden = !active;
+    $("cloud-delete").disabled = busy || !active;
+    $("cloud-save").hidden = active?.source !== "local";
+    $("cloud-copy").hidden = !active;
+    for (const id of ["cloud-save", "cloud-copy", "cloud-restore"]) $(id).disabled = busy || Boolean(foreignProject);
     for (const id of ["folder-change", "cloud-refresh", "foreign-copy", "foreign-return"]) $(id).disabled = cloudBusy;
     $("folder-change").disabled ||= folderSwitching;
-    $("cloud-restore").hidden = Boolean(foreignProject) || !cloudApi.owns(person, deletedCloudProject);
+    $("cloud-restore").hidden = !undo;
+    $("cloud-restore").setAttribute("aria-label", undo ? `Deshacer eliminación de ${undo.project.name}` : "Deshacer eliminación");
+    $("cloud-restore").title = undo?.project.name ?? "";
     $("header-project").disabled = cloudBusy || projectSwitching || folderSwitching;
     $("restart").disabled = cloudBusy || projectSwitching || folderSwitching || Boolean(foreignProject);
     $("cloud-open").disabled ||= projectSwitching || folderSwitching;
     $("folder-change").disabled ||= projectSwitching;
-    $("project-new").disabled = projectSwitching || folderSwitching;
-    $("project-open").disabled = projectSwitching || folderSwitching || !$("project-list").value;
+    $("project-new").disabled = busy;
+    $("project-import").disabled = busy;
+  }
+
+  function activeProject() {
+    if (foreignProject) return undefined;
+    if (cloudApi.owns(person, cloudBinding)) return { source: "online", project: cloudBinding };
+    const project = projects.active(library);
+    return project ? { source: "local", project } : undefined;
+  }
+
+  function deletedProject() {
+    if (foreignProject) return undefined;
+    const local = library.deletedProject;
+    const online = cloudApi.owns(person, deletedCloudProject) ? deletedCloudProject : null;
+    if (local && (!online || local.updatedAt > online.updatedAt)) return { source: "local", project: local };
+    return online ? { source: "online", project: online } : undefined;
   }
 
   async function refreshCloud(selectId) {
@@ -779,11 +742,17 @@
 
   async function deleteCloud(project) {
     if (foreignProject || !cloudApi.owns(person, project)) return;
+    requireProjectStorage();
     storeCloudUndo(await cloud.remove(project.id, project.revision, person.id));
-    if (cloudBinding?.id === project.id) detachCloud();
+    detachCloud();
     cloudProjects = cloudProjects.filter(item => item.id !== project.id);
     ownCloudProjects = ownCloudProjects.filter(item => item.id !== project.id);
     renderCloud();
+    const draft = profiles.initial();
+    persistDevice(library, draft);
+    applyProjectDraft(draft);
+    fitCompactProject();
+    renderProjects();
     status("cloud-status", `Proyecto eliminado online · ${project.name}`);
   }
 
@@ -797,15 +766,20 @@
 
   $("cloud-form").addEventListener("submit", event => {
     event.preventDefault();
-    if (foreignProject) return;
-    if (cloudBinding) void cloudAutosave.flush(true);
-    else if (firstSave.pending) void firstSave.flush(true);
-    else void cloudAction(createCloud);
+    if (activeProject()?.source === "local") void cloudAction(createCloud);
   });
-  $("cloud-copy").addEventListener("click", () => void cloudAction(createCloud));
+  $("cloud-copy").addEventListener("click", () => {
+    const active = activeProject();
+    if (!active) return;
+    void switchProjectView(() => active.source === "local" ? saveNamedProject(true) : cloudAction(createCloud, true));
+  });
   $("cloud-name").addEventListener("input", () => {
     observeCloud();
     if (cloudBinding) void rememberCloudBinding();
+  });
+  $("cloud-name").addEventListener("change", event => {
+    const active = activeProject();
+    if (active?.source === "local" && event.target.value.trim() !== active.project.name) saveNamedProject();
   });
   window.addEventListener("online", () => {
     cloudAutosave.online();
@@ -931,13 +905,35 @@
     status("cloud-status", cloudProjects.length ? "" : "Esta carpeta está vacía.");
   }));
   $("cloud-delete").addEventListener("click", () => {
-    const selected = cloudProjects.find(project => project.id === $("cloud-list").value);
-    if (!foreignProject && cloudApi.owns(person, selected) && window.confirm(`¿Eliminar “${selected.name}” de tu carpeta?`)) void cloudAction(() => deleteCloud(selected));
+    const active = activeProject();
+    if (!active || !window.confirm(`¿Eliminar “${$("cloud-name").value.trim() || active.project.name}”? Podés deshacer la última eliminación.`)) return;
+    void switchProjectView(() => {
+      const current = activeProject();
+      if (!current || current.project.id !== active.project.id || current.source !== active.source) return;
+      if (current.source === "online") return cloudAction(() => deleteCloud(current.project), true);
+      const next = projects.deleteProject(library, state, current.project.id);
+      persistDevice(next.library, next.draft);
+      detachCloud();
+      applyProjectDraft(next.draft);
+      fitCompactProject();
+      renderProjects();
+      status("project-status", `Proyecto eliminado · ${current.project.name}`);
+      $("cloud-restore").focus({ preventScroll: true });
+    });
   });
   $("cloud-restore").addEventListener("click", () => void cloudAction(async () => {
-    if (foreignProject || !cloudApi.owns(person, deletedCloudProject)) return;
-    const restored = await cloud.restore(deletedCloudProject.id, deletedCloudProject.revision, person.id);
+    const target = deletedProject();
+    if (!target) return;
+    if (target.source === "local") {
+      const next = projects.restoreDeleted(library);
+      persistDevice(next.library);
+      renderProjects({ updateName: false });
+      status("cloud-status", `Proyecto restaurado · ${next.project.name}`);
+      return;
+    }
+    const restored = await cloud.restore(target.project.id, target.project.revision, person.id);
     storeCloudUndo(null);
+    cacheOwnProject(restored);
     status("cloud-status", `Proyecto restaurado online · ${restored.name}`);
     await refreshAfterWrite(restored.id);
   }));
@@ -998,10 +994,12 @@
     const canDraw = free && scene?.available() && !foreignProject;
     $("draw-tools").hidden = !canDraw;
     for (const button of buildCategories) {
-      button.disabled = !free || Boolean(foreignProject) || (button.dataset.buildCategory !== "modules" && !canDraw);
+      button.disabled = !free || Boolean(foreignProject) ||
+        (button.dataset.buildCategory === "modules" ? !model.openSlots(state).length : !canDraw);
     }
     $("select-plan").disabled = !canDraw;
     $("module-select").disabled = !free || pendingSlot !== null;
+    $("module-type").disabled = !free || Boolean(foreignProject) || pendingSlot !== null;
     $("view-layers").hidden = !compactMedia.matches && (!free || !scene?.available() || Boolean(drawing));
     for (const id of ["toggle-interiors", "toggle-walls", "toggle-roof"]) $(id).disabled = !free || !scene?.available() || Boolean(drawing);
     const interiors = state.view.wallsHidden && state.view.roofHidden;
@@ -1027,7 +1025,8 @@
     }
     if (key.startsWith("left:")) return "Pared lateral izquierda";
     if (key.startsWith("right:")) return "Pared lateral derecha";
-    return key === `end:${drawing.slot}` ? "Pared del frente" : "Pared del fondo";
+    const segment = drawing.walls.find(wall => wall.key === key);
+    return segment?.fixed > Number(key.slice(4)) * bay ? "Pared del frente" : "Pared del fondo";
   }
 
   function selectionDetails(selection) {
@@ -1066,6 +1065,7 @@
     $("draw-wall").textContent = newWall && mode === "wall" ? "Cancelar dibujo" : "Dibujar pared";
     $("draw-mesh").textContent = newWall && mode === "mesh" ? "Cancelar alambrado" : "Dibujar alambrado";
     $("finish-plan").hidden = !active || (newWall && !compactMedia.matches);
+    $("mobile-edit-module").hidden = !compactMedia.matches || mode !== "select";
     $("finish-plan").textContent = newWall ? "Cancelar" : "Terminar";
     $("object-catalog").hidden = !compactMedia.matches && (mode !== "addObject" || Boolean(drawing.copy));
     canvas.parentElement.classList.toggle("is-drawing", active);
@@ -1084,6 +1084,7 @@
     if (!drawing) return;
     const mode = drawing.mode;
     drawing = null;
+    if (buildCategory === "manage") closeMobileBuild();
     status("draw-measure");
     status("draw-status", focus ? (partitionMode(mode) ? "Dibujo cancelado." : "Edición en planta terminada.") : "");
     drawingUi(false);
@@ -1099,9 +1100,13 @@
 
   function markWallPoint(worldPoint, commit) {
     if (!drawing || !worldPoint) return;
+    const id = drawing.partitionId ?? drawing.copy?.id;
+    const original = id ? state.partitions.find(partition => partition.id === id) : null;
+    const slot = original?.slot ?? drawing.slot;
     let point;
     try {
-      point = model.drawingPoint(drawing.slot, worldPoint, state);
+      point = model.planPoint(state, worldPoint);
+      if (original) model.drawingPoint(slot, point, state);
     } catch (error) {
       if (commit) status("draw-status", error.message, true);
       drawing.cursor = null;
@@ -1120,15 +1125,20 @@
       scene?.refreshMarks();
       return;
     }
-    const value = model.partitionBetween(drawing.anchor, point);
     const mode = drawing.mode;
-    if (mode === "mesh") value.material = "mesh";
-    const measure = `${number(value.length, 2)} m`;
-    if (!commit && drawing.draft && Object.keys(value).every(key => value[key] === drawing.draft.value[key])) return;
-
     try {
-      const next = drawing.copy ? model.duplicatePartition(state, drawing.copy.id, value) :
-        model.changePartition(state, drawing.partitionId ?? "", value);
+      let next;
+      let segments;
+      let length;
+      if (original) {
+        const value = model.partitionBetween(model.drawingPoint(slot, drawing.anchor, state), model.drawingPoint(slot, point, state));
+        next = drawing.copy ? model.duplicatePartition(state, id, value) : model.changePartition(state, id, value);
+        segments = [{ ...value, slot }];
+        length = value.length;
+      } else {
+        next = model.drawPartition(state, drawing.anchor, point, mode === "mesh" ? "mesh" : undefined);
+        ({ segments, length } = next);
+      }
       if (commit) {
         if (drawing.copy) {
           drawing.selection = { kind: "partition", id: next.id };
@@ -1138,19 +1148,27 @@
         else {
           cancelWallDrawing();
           update(next.data);
-          status("draw-status", `${partitionName(next.id)} creado · ${number(value.length, 2)} m`);
+          const label = segments.length > 1 ? (mode === "mesh" ? "Alambrado creado" : "Tabique creado") : `${partitionName(next.id)} creado`;
+          status("draw-status", `${label} · ${number(length, 2)} m`);
           planButtonFor(mode).focus({ preventScroll: true });
         }
         return;
       }
-      drawing.draft = { value, valid: true };
-      status("draw-measure", measure);
+      const previous = drawing.draft?.segments;
+      if (previous?.length === segments.length && segments.every((segment, index) =>
+        ["slot", "axis", "x", "z", "length"].every(key => segment[key] === previous[index][key]))) return;
+      drawing.draft = { segments };
+      status("draw-measure", `${number(length, 2)} m`);
     } catch (error) {
-      drawing.draft = { value, valid: false };
-      status("draw-measure", `${measure} · ${error.message}`, true);
+      drawing.draft = null;
+      status("draw-measure", error.message, true);
       if (commit) status("draw-status", "Marcá otro punto final.", true);
     }
     scene?.refreshMarks();
+  }
+
+  function drawingModules() {
+    return ["object", "addObject"].includes(drawing.mode) ? [cellOf(drawing.slot)] : model.planModules(state);
   }
 
   function startPlan(mode) {
@@ -1438,7 +1456,7 @@
     renderPlanContext();
     $("walk-toggle").hidden = !free;
     $("walk-toggle").disabled = !free || !scene?.available();
-    for (const id of ["module-type", "module-finish", "delete-module", "next-stage"]) $(id).disabled = readOnly;
+    for (const id of ["module-finish", "delete-module", "next-stage"]) $(id).disabled = readOnly;
     $("restart").disabled = readOnly || cloudBusy || projectSwitching || folderSwitching;
     if (free) {
       const space = model.selectedSpace(state);
@@ -1533,7 +1551,8 @@
     pendingSlot = null;
     hoverSlot = null;
     render();
-    $("add-module").focus();
+    if (compactMedia.matches) closeMobileBuild(buildCategories.find(button => button.dataset.buildCategory === "modules"));
+    else $("add-module").focus();
     $("action-message").textContent = "Ubicación cancelada.";
   }
 
@@ -1614,10 +1633,16 @@
     update(next, "Se restituyeron las divisiones. Cada módulo conserva su equipamiento.");
     $("join-range").focus();
   });
-  $("add-module").addEventListener("click", () => {
+  function startModulePlacement() {
+    if (!editingReady() || foreignProject) return;
+    if (pendingSlot !== null) {
+      $("placement-directions").querySelector(":checked")?.focus();
+      return;
+    }
     const slots = model.openSlots(state);
     preview(model.grid ? slots.find(slot => model.placementLabel(state, slot) === "Sur") ?? slots[0] : slots[1]);
-  });
+  }
+  $("add-module").addEventListener("click", startModulePlacement);
   $("cancel-add").addEventListener("click", cancelPlacement);
   $("confirm-add").addEventListener("click", () => {
     const slot = pendingSlot;
@@ -1649,7 +1674,6 @@
       applyProjectDraft(next, snapshot);
       save();
       status("module-removal-status", `Módulo eliminado · ${name}`);
-      if (compactMedia.matches) showMobileBuild(state.modules.length ? "modules" : "");
       $("undo-module-delete").focus();
     } catch (error) {
       status("module-removal-status", error.message, true);
@@ -1660,7 +1684,7 @@
     applyProjectDraft(moduleUndo);
     save();
     status("module-removal-status", "Se restauró el tramo anterior.");
-    if (compactMedia.matches) showMobileBuild("modules");
+    if (compactMedia.matches) $("select-plan").focus({ preventScroll: true });
     else $("delete-module").focus({ preventScroll: true });
   });
   function closeProfile(restoreFocus = false) {
@@ -1698,7 +1722,7 @@
     }
     if (buildCategory) {
       if (pendingSlot !== null) cancelPlacement();
-      closeMobileBuild(buildCategories.find(button => button.dataset.buildCategory === buildCategory));
+      closeMobileBuild(buildCategories.find(button => button.dataset.buildCategory === buildCategory) ?? $("mobile-edit-module"));
     } else if (pendingSlot !== null) cancelPlacement();
     else if (drawing) cancelWallDrawing(true);
     else scene?.endWalk();
@@ -1732,15 +1756,17 @@
   function renderMobileBuild() {
     const free = editingReady() && !foreignProject;
     const placing = free && pendingSlot !== null;
-    const connecting = free && buildCategory === "modules" && joiningFromBuild;
+    const managing = free && buildCategory === "manage";
+    const connecting = managing && joiningFromBuild;
     $("mobile-modules").dataset.step = placing ? "placement" : connecting ? "join" : "main";
     $("mobile-module-connect").hidden = !compactMedia.matches || $("space-group").hidden;
     $("mobile-module-back").hidden = !connecting || placing;
     for (const button of buildCategories) {
       const expanded = free && button.dataset.buildCategory === buildCategory;
       button.setAttribute("aria-expanded", String(expanded));
-      $(button.getAttribute("aria-controls")).hidden = !expanded;
+      $(button.getAttribute("aria-controls")).hidden = !expanded && !(managing && button.dataset.buildCategory === "modules");
     }
+    $("mobile-edit-module").setAttribute("aria-expanded", String(managing));
   }
 
   function showMobileBuild(category) {
@@ -1795,7 +1821,7 @@
       ["mobile-openings", $("draw-door"), $("draw-window"), $("move-opening")],
       ["mobile-objects", $("add-object"), $("object-catalog")],
       ["mobile-build-undo", $("undo-module-delete"), $("module-removal-status")],
-      ["mobile-view-tools", $("view-layers"), $("module-picker"), $("select-plan")],
+      ["mobile-view-tools", $("view-layers"), $("module-type-picker"), $("select-plan"), $("type-update")],
       ["mobile-walk", $("walk-toggle")],
       ["mobile-metrics", $("scene-metrics")],
     ];
@@ -1830,9 +1856,17 @@
 
     $("mobile-project").addEventListener("click", showMobileProject);
     for (const button of buildCategories) button.addEventListener("click", () => {
+      if (button.dataset.buildCategory === "modules") {
+        startModulePlacement();
+        return;
+      }
       if (pendingSlot !== null) cancelPlacement();
       showMobileBuild(buildCategory === button.dataset.buildCategory ? "" : button.dataset.buildCategory);
       if (buildCategory === "objects" && drawing?.mode !== "addObject") $("catalog-object").value = "";
+    });
+    $("mobile-edit-module").addEventListener("click", () => {
+      if (buildCategory === "manage") closeMobileBuild();
+      else showMobileBuild("manage");
     });
     $("mobile-module-connect").addEventListener("click", () => {
       joiningFromBuild = true;
@@ -1921,7 +1955,6 @@
       fenceWire: new T.LineBasicMaterial({ color: 0xb8c7c6, transparent: true, opacity: .82, depthWrite: false }),
       fencePost: color(0x8d9d9a, { metalness: .35, roughness: .48 }),
       planValid: new T.MeshBasicMaterial({ color: 0xffa36a, side: T.DoubleSide }),
-      planInvalid: new T.MeshBasicMaterial({ color: 0xff806c, side: T.DoubleSide }),
       planDoor: new T.MeshBasicMaterial({ color: 0xffa36a, side: T.DoubleSide, depthTest: false }),
       planWindow: new T.MeshBasicMaterial({ color: 0x8fd9eb, side: T.DoubleSide, depthTest: false }),
       planOpeningSelected: new T.MeshBasicMaterial({ color: 0xffecbb, side: T.DoubleSide, depthTest: false }),
@@ -2325,29 +2358,31 @@
     }
 
     function drawWallPlan() {
-      const module = cellOf(drawing.slot);
-      const { x: x0, z: z0, right: x1, far: z1 } = model.bounds(module);
-      quad(x0, x1, z0, z1, .02, .02, surfaces.planFloor, marks);
-      outline(module, surfaces.highlight);
       const gridPoints = [];
-      for (let x = x0 + 1; x < x1; x++) gridPoints.push(new T.Vector3(x, .028, z0), new T.Vector3(x, .028, z1));
-      for (let z = z0 + 1; z < z1; z++) gridPoints.push(new T.Vector3(x0, .028, z), new T.Vector3(x1, .028, z));
-      marks.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(gridPoints), surfaces.planGrid));
-      for (const piece of walkObstacles) {
-        if (piece.kind !== "wall" || piece.base !== 0) continue;
-        const left = Math.max(x0, piece.x - piece.w / 2);
-        const right = Math.min(x1, piece.x + piece.w / 2);
-        const near = Math.max(z0, piece.z - piece.d / 2);
-        const far = Math.min(z0 + bay, piece.z + piece.d / 2);
-        const selected = drawing.selection?.kind === "partition" && drawing.selection.id === piece.partition;
-        const trace = piece.material === "mesh" ? surfaces.planFence : surfaces.planExisting;
-        if (right > left && far > near) quad(left, right, near, far, .04, .04, selected ? surfaces.planOpeningSelected : trace, marks);
+      const modules = drawingModules();
+      for (const module of modules) {
+        const { x, z, right, far } = model.bounds(module);
+        quad(x, right, z, far, .02, .02, surfaces.planFloor, marks);
+        outline(module, surfaces.highlight);
+        for (let xx = x + 1; xx < right; xx++) gridPoints.push(new T.Vector3(xx, .028, z), new T.Vector3(xx, .028, far));
+        for (let zz = z + 1; zz < far; zz++) gridPoints.push(new T.Vector3(x, .028, zz), new T.Vector3(right, .028, zz));
+        for (const piece of walkObstacles) {
+          if (piece.kind !== "wall" || piece.base !== 0) continue;
+          const left = Math.max(x, piece.x - piece.w / 2);
+          const end = Math.min(right, piece.x + piece.w / 2);
+          const near = Math.max(z, piece.z - piece.d / 2);
+          const back = Math.min(far, piece.z + piece.d / 2);
+          const selected = drawing.selection?.kind === "partition" && drawing.selection.id === piece.partition;
+          const trace = piece.material === "mesh" ? surfaces.planFence : surfaces.planExisting;
+          if (end > left && back > near) quad(left, end, near, back, .04, .04, selected ? surfaces.planOpeningSelected : trace, marks);
+        }
       }
+      marks.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(gridPoints), surfaces.planGrid));
 
       const mark = (x, z, material, radius = .09) => {
         const dot = mesh(new T.CircleGeometry(radius, 18), material, marks);
         dot.rotateX(-Math.PI / 2);
-        dot.position.set(x0 + x, .066, z0 + z);
+        dot.position.set(x, .066, z);
       };
       const object = drawing.selection?.kind === "object" ? selectionDetails(drawing.selection) : null;
       if (object) objectMark(object.x, object.z, object.w, object.d, surfaces.highlight);
@@ -2381,7 +2416,7 @@
           const { wall, center, width, valid } = drawing.draft;
           stripe(wall, center, width, .27, valid ? surfaces.planOpeningValid : surfaces.planOpeningInvalid, 3);
         } else if (!drawing.marker) {
-          mark(drawing.keyboard.x - x0, drawing.keyboard.z - z0, surfaces.planPoint, .055);
+          mark(drawing.keyboard.x, drawing.keyboard.z, surfaces.planPoint, .055);
         }
         const selectedWall = drawing.selection?.kind === "wall" ? selectionDetails(drawing.selection) : null;
         const wallFocus = drawing.eraseTarget ?? selectedWall;
@@ -2397,13 +2432,18 @@
         else if (drawing.cursor) mark(drawing.cursor.x, drawing.cursor.z, surfaces.planPoint);
         return;
       }
-      const { x, z, axis, length } = draft.value;
-      const material = draft.valid ? surfaces.planValid : surfaces.planInvalid;
+      const material = surfaces.planValid;
       const half = model.wall / 2;
-      if (length > 0 && axis === "x") quad(x0 + x, x0 + x + length, z0 + z - half, z0 + z + half, .053, .053, material, marks);
-      else if (length > 0) quad(x0 + x - half, x0 + x + half, z0 + z, z0 + z + length, .053, .053, material, marks);
-      mark(x, z, material, .12);
-      mark(axis === "x" ? x + length : x, axis === "z" ? z + length : z, material, .12);
+      for (const [index, segment] of draft.segments.entries()) {
+        const cell = model.bounds(cellOf(segment.slot));
+        const { axis, length } = segment;
+        const x = cell.x + segment.x;
+        const z = cell.z + segment.z;
+        if (axis === "x") quad(x, x + length, z - half, z + half, .053, .053, material, marks);
+        else quad(x - half, x + half, z, z + length, .053, .053, material, marks);
+        if (index === 0) mark(x, z, material, .12);
+        if (index === draft.segments.length - 1) mark(axis === "x" ? x + length : x, axis === "z" ? z + length : z, material, .12);
+      }
     }
 
     function objectMark(x, z, w, d, material) {
@@ -2442,10 +2482,10 @@
     }
 
     function positionPlanCamera(aspect, canvasHeight) {
-      const cell = model.bounds(cellOf(drawing.slot));
-      const x = cell.x + width / 2;
-      const z = cell.z + bay / 2;
-      const span = Math.max((width + 1) / aspect, bay + 3.8);
+      const { x: left, z: front, right, far } = model.boundsOf(drawingModules());
+      const x = (left + right) / 2;
+      const z = (front + far) / 2;
+      const span = Math.max((right - left + 1) / aspect, far - front + 3.8);
       planScale = span / canvasHeight;
       const height = span / (2 * Math.tan(camera.fov * Math.PI / 360));
       if (camera.aspect !== aspect) {
@@ -2731,7 +2771,7 @@
           const [dx, dz] = steps[event.key];
           const step = event.shiftKey ? .5 : .1;
           const { x, z } = drawing.keyboard;
-          const cell = model.bounds(cellOf(drawing.slot));
+          const cell = model.boundsOf(drawingModules());
           markPlanPoint({
             x: clamp(x + dx * step, cell.x, cell.right),
             z: clamp(z + dz * step, cell.z, cell.far),
@@ -2910,7 +2950,6 @@
       if (slot !== undefined) preview(slot);
       else if (module !== undefined && pendingSlot === null) {
         selectViewedModule(module);
-        if (compactMedia.matches) showMobileBuild("modules");
       }
     });
     for (const name of ["pointercancel", "lostpointercapture"]) {

@@ -6,16 +6,16 @@
   <meta name="color-scheme" content="dark">
   <title>Soto</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="css/site.css?v=568789b1898e">
-  <link rel="stylesheet" href="css/simulator.css?v=568789b1898e">
-  <script src="assets/vendor/three-0.160.0.min.js?v=568789b1898e" defer></script>
-  <script src="js/simulator-model.js?v=568789b1898e" defer></script>
-  <script src="js/simulator-projects.js?v=568789b1898e" defer></script>
-  <script src="js/reset-epoch.js?v=568789b1898e" defer></script>
-  <script src="js/cloud-projects.js?v=568789b1898e" defer></script>
-  <script src="js/walk-input.js?v=568789b1898e" defer></script>
+  <link rel="stylesheet" href="css/site.css?v=514c75e8be45">
+  <link rel="stylesheet" href="css/simulator.css?v=514c75e8be45">
+  <script src="assets/vendor/three-0.160.0.min.js?v=514c75e8be45" defer></script>
+  <script src="js/simulator-model.js?v=514c75e8be45" defer></script>
+  <script src="js/simulator-projects.js?v=514c75e8be45" defer></script>
+  <script src="js/reset-epoch.js?v=514c75e8be45" defer></script>
+  <script src="js/cloud-projects.js?v=514c75e8be45" defer></script>
+  <script src="js/walk-input.js?v=514c75e8be45" defer></script>
   <script>window.SotoCloudApiOrigin="https://simulador-soto.rodriguez26lucas.chatgpt.site";</script>
-  <script src="js/simulator.js?v=568789b1898e" defer></script>
+  <script src="js/simulator.js?v=514c75e8be45" defer></script>
 </head>
 <body class="simulator">
   <header class="sim-header">
@@ -44,7 +44,7 @@
     <section id="mobile-view-tools" class="sim-view-tools" aria-label="Controles de vista" hidden></section>
     <section id="mobile-build-tools" class="sim-build-tools" aria-label="Herramientas de construcción" hidden>
       <div id="mobile-build-categories" role="group" aria-label="Elegir herramienta">
-        <button class="sim-button" type="button" data-build-category="modules" aria-controls="mobile-modules" aria-expanded="false">Módulos</button>
+        <button class="sim-button" type="button" data-build-category="modules" aria-controls="mobile-modules" aria-expanded="false">Añadir módulo</button>
         <button class="sim-button" type="button" data-build-category="walls" aria-controls="mobile-walls" aria-expanded="false">Paredes</button>
         <button class="sim-button" type="button" data-build-category="openings" aria-controls="mobile-openings" aria-expanded="false">Aberturas</button>
         <button class="sim-button" type="button" data-build-category="objects" aria-controls="mobile-objects" aria-expanded="false">Objetos</button>
@@ -65,58 +65,38 @@
         <summary>Proyectos</summary>
         <p id="cloud-current" class="sim-measures"></p>
         <form id="cloud-form">
-          <label for="cloud-name">Nombre del proyecto online</label>
+          <label for="cloud-name">Nombre del proyecto</label>
           <input class="sim-button" id="cloud-name" maxlength="80" type="text" autocomplete="off">
           <div class="sim-actions">
-            <button class="sim-button sim-primary" id="cloud-save" type="submit">Guardar en mi carpeta</button>
-            <button class="sim-button" id="cloud-copy" type="button">Guardar copia en mi carpeta</button>
+            <button class="sim-button sim-primary" id="cloud-save" type="submit" hidden>Guardar online</button>
+            <button class="sim-button" id="project-new" type="button">Nuevo</button>
+            <button class="sim-button" id="cloud-copy" type="button" hidden>Duplicar</button>
+            <button class="sim-button" id="project-export" type="button">Descargar respaldo</button>
+            <button class="sim-button" id="project-import" type="button">Importar respaldo</button>
+            <input id="project-file" type="file" accept=".json,application/json" hidden>
+            <button class="sim-button" id="cloud-delete" type="button" hidden>Eliminar proyecto</button>
+            <button class="sim-button" id="cloud-restore" type="button" hidden>Deshacer eliminación</button>
           </div>
         </form>
-        <label for="folder-list">Carpetas públicas</label>
-        <select class="sim-button" id="folder-list"></select>
-        <label for="cloud-list">Proyectos de la carpeta</label>
-        <div class="sim-project-open">
-          <select class="sim-button" id="cloud-list"></select>
-          <button class="sim-button" id="cloud-open" type="button" disabled>Abrir online</button>
-        </div>
         <div class="sim-actions" id="foreign-actions" hidden>
           <button class="sim-button sim-primary" id="foreign-copy" type="button">Duplicar en mi carpeta</button>
           <button class="sim-button" id="foreign-return" type="button">Volver a mi proyecto</button>
         </div>
-        <div class="sim-actions">
-          <button class="sim-button" id="cloud-refresh" type="button">Actualizar lista</button>
-          <button class="sim-button" id="cloud-delete" type="button" disabled>Eliminar online</button>
-          <button class="sim-button" id="cloud-restore" type="button" hidden>Deshacer eliminación online</button>
-        </div>
-        <p class="sim-editor-note" id="cloud-status" role="status"></p>
-        <details class="sim-device-projects" id="device-projects">
-          <summary>Proyectos de este dispositivo y respaldos</summary>
-        <p id="project-current" class="sim-measures">Proyecto actual · Sin nombre</p>
-        <form id="project-form">
-          <label for="project-name">Nombre del proyecto</label>
-          <input class="sim-button" id="project-name" maxlength="80" type="text" autocomplete="off">
-          <div class="sim-actions">
-            <button class="sim-button sim-primary" type="submit">Guardar en este dispositivo</button>
-            <button class="sim-button" id="project-copy" type="button">Guardar copia</button>
-            <button class="sim-button" id="project-new" type="button">Nuevo</button>
+        <details class="sim-project-explorer">
+          <summary>Explorar proyectos públicos</summary>
+          <label for="folder-list">Carpetas públicas</label>
+          <select class="sim-button" id="folder-list"></select>
+          <label for="cloud-list">Proyectos de la carpeta</label>
+          <div class="sim-project-open">
+            <select class="sim-button" id="cloud-list"></select>
+            <button class="sim-button" id="cloud-open" type="button" disabled>Abrir</button>
           </div>
-        </form>
-        <label for="project-list">Proyectos guardados</label>
-        <div class="sim-project-open">
-          <select class="sim-button" id="project-list"></select>
-          <button class="sim-button" id="project-open" type="button" disabled>Abrir</button>
-        </div>
-        <div class="sim-actions">
-          <button class="sim-button" id="project-delete" type="button" disabled>Eliminar proyecto</button>
-          <button class="sim-button" id="project-undo-delete" type="button" disabled>Deshacer eliminación</button>
-        </div>
-        <div class="sim-actions">
-          <button class="sim-button" id="project-export" type="button">Descargar respaldo</button>
-          <button class="sim-button" id="project-import" type="button">Importar respaldo</button>
-          <input id="project-file" type="file" accept=".json,application/json" hidden>
-        </div>
-        <p class="sim-editor-note" id="project-status" role="status"></p>
+          <div class="sim-actions">
+            <button class="sim-button" id="cloud-refresh" type="button">Actualizar lista</button>
+          </div>
         </details>
+        <p class="sim-editor-note" id="cloud-status" role="status"></p>
+        <p class="sim-editor-note" id="project-status" role="status"></p>
       </details>
       <section id="free-mode" hidden>
         <p class="sim-eyebrow">Modo libre</p>
@@ -126,7 +106,7 @@
             <label for="module-select">Módulo seleccionado</label>
             <select class="sim-button" id="module-select"></select>
           </div>
-          <div>
+          <div id="module-type-picker">
             <label for="module-type">Uso del módulo</label>
             <select class="sim-button" id="module-type"></select>
           </div>
@@ -197,6 +177,7 @@
             <button class="sim-button" id="erase-wall" type="button" aria-pressed="false">Borrar pared</button>
             <button class="sim-button" id="add-object" type="button" aria-pressed="false">Añadir objeto</button>
             <button class="sim-button sim-primary" id="finish-plan" type="button" hidden>Terminar</button>
+            <button class="sim-button" id="mobile-edit-module" type="button" aria-controls="mobile-modules" aria-expanded="false" hidden>Módulo</button>
           </div>
           <div class="sim-object-catalog" id="object-catalog" hidden>
             <label for="catalog-object">Objeto</label>
@@ -219,10 +200,13 @@
             </div>
           </div>
         </div>
-        <div id="view-layers" class="sim-layers" role="group" aria-label="Capas de la vista" hidden>
-          <button class="sim-button" id="toggle-interiors" type="button" aria-pressed="false">Ver interiores</button>
-          <button class="sim-button" id="toggle-walls" type="button" aria-pressed="false">Ocultar paredes</button>
-          <button class="sim-button" id="toggle-roof" type="button" aria-pressed="false">Ocultar cubierta</button>
+        <div id="view-layers" class="sim-layers" role="group" aria-labelledby="view-layers-title" hidden>
+          <span id="view-layers-title">Vista</span>
+          <div class="sim-layer-buttons">
+            <button class="sim-button" id="toggle-interiors" type="button" aria-pressed="false">Ver interiores</button>
+            <button class="sim-button" id="toggle-walls" type="button" aria-pressed="false">Ocultar paredes</button>
+            <button class="sim-button" id="toggle-roof" type="button" aria-pressed="false">Ocultar cubierta</button>
+          </div>
         </div>
       </div>
       <p id="view-error" class="sim-view-error" role="status" hidden>La vista 3D requiere WebGL. Podés seguir con los controles de construcción.</p>

@@ -357,6 +357,20 @@
       data.selected >= space.first && data.selected <= space.last);
   }
 
+  function planModules(data) {
+    const space = selectedSpace(data);
+    return space?.members ?? data.modules.filter(module => space && module.slot >= space.first && module.slot <= space.last);
+  }
+
+  function planPoint(data, point) {
+    if (![point?.x, point?.z].every(Number.isFinite) || !planModules(data).some(module => {
+      const cell = bounds(module);
+      return point.x >= cell.x - tolerance && point.x <= cell.right + tolerance &&
+        point.z >= cell.z - tolerance && point.z <= cell.far + tolerance;
+    })) throw new Error("Marcá un punto dentro del ambiente unido.");
+    return { x: point.x, z: point.z };
+  }
+
   function joinOptions(data) {
     if (grid) {
       const active = selectedSpace(data);
@@ -577,7 +591,7 @@
       const { id, slot, axis, x, z, length, material } = value ?? {};
       if (typeof id !== "string" || !/^t-[1-9]\d{0,6}$/.test(id) || ids.has(id) ||
           !modules.some(module => module.slot === slot && partitionable(module.type)) ||
-          !["x", "z"].includes(axis) || ![x, z, length].every(Number.isFinite) || length < .5) {
+          !["x", "z"].includes(axis) || ![x, z, length].every(Number.isFinite) || length <= 0) {
         throw new Error("Ingresá un tabique válido de al menos 0,50 m.");
       }
       if (partitionsFor(slot, result).length >= 12) throw new Error("El módulo admite hasta 12 tabiques.");
@@ -586,8 +600,15 @@
       const halfZ = axis === "x" ? wall / 2 : 0;
       const endX = x + (axis === "x" ? length : halfX);
       const endZ = z + (axis === "z" ? length : halfZ);
-      if (x - halfX < wall - tolerance || z - halfZ < wall - tolerance ||
-          endX > width - wall + tolerance || endZ > bay - wall + tolerance) {
+      const from = axis === "x" ? x : z;
+      const to = from + length;
+      const span = axis === "x" ? width : bay;
+      const atStart = Math.abs(from) <= tolerance;
+      const atEnd = Math.abs(to - span) <= tolerance;
+      if ((length < .5 - tolerance && !atStart && !atEnd) ||
+          (!atStart && from < wall - tolerance) || (!atEnd && to > span - wall + tolerance) ||
+          (axis === "z" && (x - halfX < wall - tolerance || endX > width - wall + tolerance)) ||
+          (axis === "x" && (z - halfZ < wall - tolerance || endZ > bay - wall + tolerance))) {
         throw new Error("El tabique debe quedar dentro de las caras interiores del módulo.");
       }
       ids.add(id);
@@ -630,10 +651,61 @@
     };
   }
 
+  function drawPartition(data, start, end, material) {
+    planPoint(data, start);
+    planPoint(data, end);
+    const modules = planModules(data);
+    if (modules.length === 1) {
+      const local = partitionBetween(drawingPoint(data.selected, start, data), drawingPoint(data.selected, end, data));
+      const result = changePartition(data, "", { ...local, material });
+      return { ...result, segments: [result.data.partitions.at(-1)], length: local.length };
+    }
+    const axis = Math.abs(end.x - start.x) >= Math.abs(end.z - start.z) ? "x" : "z";
+    const across = axis === "x" ? "z" : "x";
+    const crossSize = axis === "x" ? dimensions.bay : dimensions.width;
+    const size = axis === "x" ? dimensions.width : dimensions.bay;
+    const cells = modules.map(module => ({ module, cell: bounds(module) }));
+    const edge = cells.find(({ cell }) => start.x >= cell.x - tolerance && start.x <= cell.right + tolerance &&
+      start.z >= cell.z - tolerance && start.z <= cell.far + tolerance).cell[across];
+    const cross = Math.max(wall * 1.5, Math.min(crossSize - wall * 1.5, Math.round((start[across] - edge) * 10) / 10));
+    const low = Math.min(start[axis], end[axis]);
+    const high = Math.max(start[axis], end[axis]);
+    const crossed = cells.filter(({ cell }) => Math.abs(cell[across] - edge) <= tolerance &&
+      cell[axis] < high - tolerance && cell[axis] + size > low + tolerance).sort((a, b) => a.cell[axis] - b.cell[axis]);
+    if (!crossed.length || crossed[0].cell[axis] > low + tolerance || crossed.at(-1).cell[axis] + size < high - tolerance ||
+        crossed.some(({ cell }, index) => index > 0 && cell[axis] !== crossed[index - 1].cell[axis] + size)) {
+      throw new Error("El trazo no puede cruzar huecos ni módulos que no estén unidos.");
+    }
+    const rounded = value => Number(value.toFixed(3));
+    const first = Math.max(crossed[0].cell[axis] + wall, Math.round(low * 10) / 10);
+    const last = Math.min(crossed.at(-1).cell[axis] + size - wall, Math.round(high * 10) / 10);
+    const length = rounded(last - first);
+    if (length < .5) throw new Error("Ingresá un tabique válido de al menos 0,50 m.");
+    const ids = new Set(data.partitions.map(partition => partition.id));
+    let index = 1;
+    const segments = [];
+    for (const { module, cell } of crossed) {
+      const from = Math.max(first, cell[axis]);
+      const to = Math.min(last, cell[axis] + size);
+      if (to - from <= tolerance) continue;
+      while (ids.has(`t-${index}`)) index++;
+      const id = `t-${index++}`;
+      segments.push({ id, slot: module.slot, axis, [axis]: rounded(from - cell[axis]), [across]: rounded(cross),
+        length: rounded(to - from), ...(material === undefined ? {} : { material }) });
+    }
+    const partitions = normalizePartitions(data.modules, [...data.partitions, ...segments]);
+    return { data: { ...data, partitions }, id: segments[0].id, segments, length };
+  }
+
+  function editablePartition(data, id) {
+    const partition = data.partitions.find(partition => partition.id === id);
+    return partition && planModules(data).some(module => module.slot === partition.slot) ? partition : undefined;
+  }
+
   function changePartition(data, id, value) {
-    const module = data.modules.find(module => module.slot === data.selected);
+    const original = id ? editablePartition(data, id) : undefined;
+    const module = data.modules.find(module => module.slot === (original?.slot ?? data.selected));
     if (!module || !partitionable(module.type)) throw new Error("Elegí un módulo que admita tabiques.");
-    const original = data.partitions.find(partition => partition.id === id && partition.slot === module.slot);
     if (id && !original) throw new Error("Tabique no encontrado.");
     let wallId = id;
     if (!wallId) {
@@ -655,9 +727,10 @@
   }
 
   function duplicatePartition(data, id, value) {
-    const original = data.partitions.find(piece => piece.id === id && piece.slot === data.selected);
+    const original = editablePartition(data, id);
     if (!original) throw new Error("Tabique no encontrado.");
-    const result = changePartition(data, "", { ...value, material: original.material });
+    const copy = changePartition({ ...data, selected: original.slot }, "", { ...value, material: original.material });
+    const result = { ...copy, data: { ...copy.data, selected: data.selected } };
     const originalKey = partitionKey(id);
     if (!Object.hasOwn(data.openings, originalKey)) return result;
     const key = partitionKey(result.id);
@@ -666,7 +739,7 @@
   }
 
   function setPartitionMaterial(data, id, material) {
-    const original = data.partitions.find(piece => piece.id === id && piece.slot === data.selected);
+    const original = editablePartition(data, id);
     if (!original) throw new Error("Tabique no encontrado.");
     return changePartition(data, id, { ...original, material }).data;
   }
@@ -720,7 +793,9 @@
   }
 
   function openingPlan(data) {
-    return activeWalls(data, data.selected).map(wall => ({ ...wall, openings: openingsFor(data, wall.key) }));
+    const removed = openEdges(data.modules);
+    return planModules(data).flatMap(module => activeWalls(data, module.slot, removed))
+      .map(wall => ({ ...wall, openings: openingsFor(data, wall.key) }));
   }
 
   function openingPreset(kind) {
@@ -829,8 +904,7 @@
   }
 
   function changeOpening(data, key, id, value, preferredId = "") {
-    const module = data.modules.find(module => module.slot === data.selected);
-    if (!module || !activeWalls(data, module.slot).some(wall => wall.key === key)) {
+    if (!openingPlan(data).some(wall => wall.key === key)) {
       throw new Error("Elegí una pared presente.");
     }
     const current = openingsFor(data, key);
@@ -885,7 +959,7 @@
   }
 
   function deleteWall(data, key) {
-    if (!activeWalls(data, data.selected).some(wall => wall.key === key)) throw new Error("Elegí una pared presente.");
+    if (!openingPlan(data).some(wall => wall.key === key)) throw new Error("Elegí una pared presente.");
     if (key.startsWith("internal:")) return changePartition(data, key.slice(9), null).data;
     const openings = { ...data.openings };
     delete openings[key];
@@ -1152,7 +1226,7 @@
     bounds, boundsOf, placement, placementLabel, pointCell, frameBounds, advance, previous, openSlots, add, removeModule, select, retype, refinish,
     covered, structural, enclosed, partitionable, frames, spaces, selectedSpace, joinOptions,
     join, separate, totals, layout, wallsFor, wallRange, openEdges, openingsFor, changeOpening, moveObject, setView,
-    partitionsFor, partitionKey, changePartition, setPartitionMaterial, drawingPoint, partitionBetween,
+    partitionsFor, partitionKey, changePartition, setPartitionMaterial, drawingPoint, partitionBetween, planModules, planPoint, drawPartition,
     openingPlan, openingPreset, openingTarget, openingAtPoint, planSelection, moveOpening, wallAtPoint, deleteWall,
     piecesFor, catalog, addObject, deleteObject, duplicateObject, duplicateOpening, duplicatePartition,
     supports, obstacles, blocked, walkStep, label,
@@ -1192,7 +1266,7 @@
 
   const model = { ...legacy, initial, validate, load, save, legacy, grid, forProject };
   for (const method of ["advance", "previous", "openSlots", "add", "removeModule", "select", "retype", "refinish", "selectedSpace",
-    "joinOptions", "join", "separate", "openingsFor", "changeOpening", "moveObject", "setView", "changePartition", "setPartitionMaterial",
+    "joinOptions", "join", "separate", "openingsFor", "changeOpening", "moveObject", "setView", "changePartition", "setPartitionMaterial", "planModules", "planPoint", "drawPartition",
     "openingPlan", "moveOpening", "deleteWall", "piecesFor", "addObject", "deleteObject", "duplicateObject", "duplicateOpening", "duplicatePartition"]) {
     model[method] = (data, ...args) => forProject(data)[method](data, ...args);
   }
