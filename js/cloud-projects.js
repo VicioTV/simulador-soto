@@ -1,12 +1,62 @@
 "use strict";
 
 (function () {
+  const identityKey = "soto-folder-identity-v1";
+  const adoptionKey = "soto-folder-local-adoption-v1";
+  const folderIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  const validFolder = folder => typeof folder?.id === "string" && folderIdPattern.test(folder.id) &&
+    typeof folder.name === "string" && Boolean(folder.name.trim()) && folder.name.length <= 64;
+  const owns = (folder, project) => Boolean(validFolder(folder) && project?.folderId === folder.id);
+
+  function readIdentity(storage) {
+    try {
+      const folder = JSON.parse(storage.getItem(identityKey));
+      return validFolder(folder) ? folder : null;
+    } catch { return null; }
+  }
+
+  function saveIdentity(storage, folder) {
+    if (!validFolder(folder)) throw new Error("La carpeta recibida no es válida.");
+    storage.setItem(identityKey, JSON.stringify({ id: folder.id, name: folder.name }));
+  }
+
+  function folderStorage(storage, folder) {
+    if (!storage) return undefined;
+    const key = name => `soto-folder:${folder.id}:${name}`;
+    return {
+      getItem: name => storage.getItem(key(name)),
+      setItem: (name, value) => storage.setItem(key(name), value),
+      removeItem: name => storage.removeItem(key(name)),
+    };
+  }
+
+  function adoptLocal(storage, folder, keys) {
+    if (!storage) return;
+    const own = folderStorage(storage, folder);
+    const written = [];
+    try {
+      if (storage.getItem(adoptionKey) !== null) return;
+      for (const key of keys) {
+        const value = storage.getItem(key);
+        if (value !== null && own.getItem(key) === null) {
+          own.setItem(key, value);
+          written.push(key);
+        }
+      }
+      storage.setItem(adoptionKey, folder.id);
+    } catch {
+      for (const key of written) {
+        try { own.removeItem(key); } catch { /* The original local backup remains intact. */ }
+      }
+    }
+  }
+
   function client(fetcher, apiOrigin = "") {
     async function request(path, method = "GET", data) {
       let response;
       try {
         const base = apiOrigin ? new URL(apiOrigin).origin : "";
-        response = await fetcher(`${base}/api/projects${path}`, {
+        response = await fetcher(`${base}/api${path}`, {
           method, cache: "no-store", credentials: base ? "omit" : "same-origin",
           signal: AbortSignal.timeout?.(12000),
           ...(data === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) }),
@@ -28,23 +78,38 @@
       }
       return payload;
     }
-    const path = id => `/${encodeURIComponent(id)}`;
+    const path = id => `/projects/${encodeURIComponent(id)}`;
     return {
-      list: async () => (await request("")).projects,
+      folders: () => request("/folders"),
+      identify: async name => {
+        const { folder } = await request("/folders", "POST", { name });
+        if (!validFolder(folder)) throw new Error("La carpeta recibida no es válida.");
+        return folder;
+      },
+      list: async folderId => (await request(`/projects${folderId ? `?folderId=${encodeURIComponent(folderId)}` : ""}`)).projects,
       open: async id => (await request(path(id))).project,
-      create: async data => (await request("", "POST", data)).project,
+      create: async data => (await request("/projects", "POST", data)).project,
       save: async (id, data) => (await request(path(id), "PUT", data)).project,
-      remove: async (id, revision) => (await request(path(id), "DELETE", { revision })).project,
-      restore: async (id, revision) => (await request(`${path(id)}/restore`, "POST", { revision })).project,
+      remove: async (id, revision, actingFolderId) => (await request(path(id), "DELETE", { revision, actingFolderId })).project,
+      restore: async (id, revision, actingFolderId) => (await request(`${path(id)}/restore`, "POST", { revision, actingFolderId })).project,
     };
   }
 
   function bind(project) {
-    return { id: project.id, revision: project.revision, name: project.name, snapshot: JSON.stringify(project.data) };
+    return { id: project.id, revision: project.revision, name: project.name, snapshot: JSON.stringify(project.data),
+      ...(typeof project.folderId === "string" ? { folderId: project.folderId } : {}) };
   }
 
   function dirty(binding, draft, name) {
     return Boolean(binding && contentSignature(draft, name) !== savedSignature(binding));
+  }
+
+  async function flushBeforeFolderSwitch({ persist, queue, remember, pending }) {
+    persist();
+    await queue.flush(true);
+    persist();
+    await remember();
+    return pending();
   }
 
   function contentSignature({ camera, selected, view, ...content }, name) {
@@ -176,12 +241,13 @@
   async function decodeBinding(text, rawDraft, validate) {
     if (typeof text !== "string" || typeof rawDraft !== "string") return null;
     try {
-      const { version, id, revision, name, snapshot, draftSignature, draftName, conflict } = JSON.parse(text);
+      const { version, id, revision, name, snapshot, draftSignature, draftName, conflict, folderId } = JSON.parse(text);
       if (version !== 1 || typeof id !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ||
           !Number.isSafeInteger(revision) || revision < 1 || typeof name !== "string" || !name.trim() || name.length > 80 ||
           typeof snapshot !== "string" || snapshot.length > 2 ** 21 || draftSignature !== await signature(rawDraft)) return null;
       return {
         id, revision, name, snapshot: JSON.stringify(validate(JSON.parse(snapshot))),
+        ...(typeof folderId === "string" && folderIdPattern.test(folderId) ? { folderId } : {}),
         ...(typeof draftName === "string" && draftName.length <= 80 && draftName !== name ? { draftName } : {}),
         ...(conflict === true ? { conflict } : {}),
       };
@@ -190,7 +256,8 @@
     }
   }
 
-  const api = { client, bind, dirty, autosave, encodeBinding, decodeBinding };
+  const api = { client, bind, dirty, autosave, encodeBinding, decodeBinding, owns, readIdentity, saveIdentity, folderStorage, adoptLocal,
+    flushBeforeFolderSwitch };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else window.SotoCloudProjects = api;
 })();

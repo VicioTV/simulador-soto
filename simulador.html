@@ -6,16 +6,16 @@
   <meta name="color-scheme" content="dark">
   <title>Simulador 3D · Proyecto Soto</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="css/site.css?v=1cdfc635429a">
-  <link rel="stylesheet" href="css/simulator.css?v=1cdfc635429a">
-  <script src="assets/vendor/three-0.160.0.min.js?v=1cdfc635429a" defer></script>
-  <script src="js/simulator-model.js?v=1cdfc635429a" defer></script>
-  <script src="js/simulator-projects.js?v=1cdfc635429a" defer></script>
-  <script src="js/reset-epoch.js?v=1cdfc635429a" defer></script>
-  <script src="js/cloud-projects.js?v=1cdfc635429a" defer></script>
-  <script src="js/walk-input.js?v=1cdfc635429a" defer></script>
+  <link rel="stylesheet" href="css/site.css?v=948c2d590e87">
+  <link rel="stylesheet" href="css/simulator.css?v=948c2d590e87">
+  <script src="assets/vendor/three-0.160.0.min.js?v=948c2d590e87" defer></script>
+  <script src="js/simulator-model.js?v=948c2d590e87" defer></script>
+  <script src="js/simulator-projects.js?v=948c2d590e87" defer></script>
+  <script src="js/reset-epoch.js?v=948c2d590e87" defer></script>
+  <script src="js/cloud-projects.js?v=948c2d590e87" defer></script>
+  <script src="js/walk-input.js?v=948c2d590e87" defer></script>
   <script>window.SotoCloudApiOrigin="https://simulador-soto.rodriguez26lucas.chatgpt.site";</script>
-  <script src="js/simulator.js?v=1cdfc635429a" defer></script>
+  <script src="js/simulator.js?v=948c2d590e87" defer></script>
 </head>
 <body class="simulator">
   <header class="sim-header">
@@ -29,20 +29,27 @@
     <aside class="sim-panel" aria-label="Construcción de módulos">
       <details class="sim-projects" open>
         <summary>Proyectos</summary>
-        <p class="sim-editor-note">Proyectos online públicos</p>
+        <p class="sim-editor-note" id="folder-current"></p>
+        <button class="sim-button" id="folder-change" type="button">Cambiar nombre</button>
         <p id="cloud-current" class="sim-measures"></p>
         <form id="cloud-form">
           <label for="cloud-name">Nombre del proyecto online</label>
           <input class="sim-button" id="cloud-name" maxlength="80" type="text" autocomplete="off">
           <div class="sim-actions">
-            <button class="sim-button sim-primary" id="cloud-save" type="submit">Guardar online</button>
-            <button class="sim-button" id="cloud-copy" type="button">Guardar copia online</button>
+            <button class="sim-button sim-primary" id="cloud-save" type="submit">Guardar en mi carpeta</button>
+            <button class="sim-button" id="cloud-copy" type="button">Guardar copia en mi carpeta</button>
           </div>
         </form>
-        <label for="cloud-list">Biblioteca pública</label>
+        <label for="folder-list">Carpetas públicas</label>
+        <select class="sim-button" id="folder-list"></select>
+        <label for="cloud-list">Proyectos de la carpeta</label>
         <div class="sim-project-open">
           <select class="sim-button" id="cloud-list"></select>
           <button class="sim-button" id="cloud-open" type="button" disabled>Abrir online</button>
+        </div>
+        <div class="sim-actions" id="foreign-actions" hidden>
+          <button class="sim-button sim-primary" id="foreign-copy" type="button">Duplicar en mi carpeta</button>
+          <button class="sim-button" id="foreign-return" type="button">Volver a mi proyecto</button>
         </div>
         <div class="sim-actions">
           <button class="sim-button" id="cloud-refresh" type="button">Actualizar lista</button>
@@ -50,7 +57,7 @@
           <button class="sim-button" id="cloud-restore" type="button" hidden>Deshacer eliminación online</button>
         </div>
         <p class="sim-editor-note" id="cloud-status" role="status"></p>
-        <details class="sim-device-projects">
+        <details class="sim-device-projects" id="device-projects">
           <summary>Proyectos de este dispositivo y respaldos</summary>
         <p id="project-current" class="sim-measures">Proyecto actual · Sin nombre</p>
         <form id="project-form">
@@ -251,6 +258,18 @@
     <div class="sim-sheet-body" id="mobile-sheet-body">
       <section id="mobile-project-pane" class="sim-sheet-pane"></section>
     </div>
+  </dialog>
+  <dialog class="sim-panel sim-identity" id="folder-dialog" aria-labelledby="folder-title">
+    <h2 id="folder-title">¿Cómo te llamás?</h2>
+    <form id="folder-form">
+      <label for="folder-name">Tu nombre</label>
+      <input class="sim-button" id="folder-name" type="text" maxlength="64" autocomplete="given-name" required autofocus>
+      <p class="sim-editor-note" id="folder-error" role="status"></p>
+      <div class="sim-actions">
+        <button class="sim-button sim-primary" id="folder-continue" type="submit">Continuar</button>
+        <button class="sim-button" id="folder-cancel" type="button" hidden>Cancelar</button>
+      </div>
+    </form>
   </dialog>
   <p class="sr-only" id="action-message" role="status"></p>
   <noscript>Activá JavaScript para usar el simulador 3D.</noscript>
