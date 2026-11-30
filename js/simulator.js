@@ -158,6 +158,7 @@
   let drawing = null;
   let moduleUndo = null;
   let cloudProjects = [];
+  let ownCloudProjects = [];
   let folders = [person];
   let hasUnassigned = false;
   let browsingFolder = person.id;
@@ -166,6 +167,8 @@
   let cloudBinding = null;
   let cloudEpoch = 0;
   let cloudBusy = false;
+  let projectSwitching = false;
+  let headerOptions = "";
   let folderSwitching = false;
   let pendingCloudCreation = null;
   let cloudSavePhase = "";
@@ -248,6 +251,7 @@
       ...[...library.items].sort((a, b) => a.name.localeCompare(b.name, "es")).map(item => new Option(item.name, item.id)));
     list.value = selectId ?? (library.items.some(item => item.id === selection) ? selection : current?.id ?? "");
     updateProjectActions();
+    renderHeaderProjects();
   }
 
   function updateProjectActions() {
@@ -301,7 +305,7 @@
     render();
   }
 
-  function changeProject(operation, message) {
+  function changeProject(operation, message, { fromHeader = false } = {}) {
     if (foreignProject) return false;
     try {
       requireProjectStorage();
@@ -315,7 +319,7 @@
       const name = projects.active(library)?.name;
       status("project-status", name ? `${message} · ${name}` : message);
       if (compactMedia.matches) {
-        if (state.stage < model.lastStage) showMobileProject();
+        if (!fromHeader && state.stage < model.lastStage) showMobileProject();
         else closeMobileSheet(canvas);
       }
       return true;
@@ -330,9 +334,13 @@
     saveNamedProject();
   });
   $("project-copy").addEventListener("click", () => saveNamedProject(true));
-  $("project-new").addEventListener("click", () => changeProject({ kind: "new" }, "Nuevo proyecto abierto."));
+  $("project-new").addEventListener("click", () => void switchProjectView(
+    () => changeProject({ kind: "new" }, "Nuevo proyecto abierto.")));
   $("project-list").addEventListener("change", updateProjectActions);
-  $("project-open").addEventListener("click", () => changeProject({ kind: "open", id: $("project-list").value }, "Proyecto abierto"));
+  $("project-open").addEventListener("click", () => {
+    const id = $("project-list").value;
+    if (id && id !== library.activeId) void switchProjectView(() => changeProject({ kind: "open", id }, "Proyecto abierto"));
+  });
   $("project-delete").addEventListener("click", () => {
     try {
       requireProjectStorage();
@@ -456,7 +464,7 @@
       conflict: "Conflicto online. Guardá una copia o volvé a abrir el proyecto.",
       invalid: cloudSaveError?.message ?? "Revisá el proyecto antes de guardarlo online.",
     };
-    $("folder-current").textContent = `Tu carpeta · ${person.name}`;
+    $("profile-name").textContent = person.name;
     $("cloud-current").textContent = foreignProject ?
       `${foreignProject.name} · ${foreignProject.folderName ?? "Sin asignar"} · Sólo lectura` : cloudBinding ?
       `${cloudBinding.name} · ${labels[cloudSavePhase] ?? labels.saved}` :
@@ -474,6 +482,33 @@
     $("cloud-form").hidden = Boolean(foreignProject);
     $("foreign-actions").hidden = !foreignProject;
     $("device-projects").hidden = Boolean(foreignProject);
+    renderHeaderProjects();
+  }
+
+  function renderHeaderProjects() {
+    const select = $("header-project");
+    const local = projects.active(library);
+    const name = $("cloud-name").value.trim();
+    const current = foreignProject ? { value: `foreign:${foreignProject.id}`, name: `${foreignProject.name} · Solo lectura` } :
+      cloudBinding ? { value: `online:${cloudBinding.id}`, name: name || cloudBinding.name } :
+        local ? { value: `local:${local.id}`, name: local.name } :
+          { value: "draft", name: name || cloudApi.defaultProjectName };
+    const online = ownCloudProjects.filter(item => cloudApi.owns(person, item) && `online:${item.id}` !== current.value);
+    const saved = foreignProject ? [] : library.items.filter(item => `local:${item.id}` !== current.value);
+    const options = JSON.stringify([current, online.map(({ id, name }) => [id, name]), saved.map(({ id, name }) => [id, name])]);
+    if (options !== headerOptions) {
+      headerOptions = options;
+      select.replaceChildren(new Option(current.name, current.value, true, true));
+      for (const [label, prefix, items] of [["Mi carpeta", "online", online], ["Este dispositivo", "local", saved]]) {
+        if (!items.length) continue;
+        const group = document.createElement("optgroup");
+        group.label = label;
+        group.append(...items.map(item => new Option(item.name, `${prefix}:${item.id}`)));
+        select.append(group);
+      }
+    }
+    select.value = current.value;
+    select.title = current.name;
   }
 
   function observeCloud() {
@@ -502,11 +537,24 @@
     for (const id of ["folder-change", "cloud-refresh", "foreign-copy", "foreign-return"]) $(id).disabled = cloudBusy;
     $("folder-change").disabled ||= folderSwitching;
     $("cloud-restore").hidden = Boolean(foreignProject) || !cloudApi.owns(person, deletedCloudProject);
+    $("header-project").disabled = cloudBusy || projectSwitching || folderSwitching;
+    $("restart").disabled = cloudBusy || projectSwitching || folderSwitching || Boolean(foreignProject);
+    $("cloud-open").disabled ||= projectSwitching || folderSwitching;
+    $("folder-change").disabled ||= projectSwitching;
+    $("project-new").disabled = projectSwitching || folderSwitching;
+    $("project-open").disabled = projectSwitching || folderSwitching || !$("project-list").value;
   }
 
   async function refreshCloud(selectId) {
-    cloudProjects = await cloud.list(browsingFolder);
+    if (browsingFolder === person.id) ownCloudProjects = cloudProjects = await cloud.list(person.id);
+    else [cloudProjects, ownCloudProjects] = await Promise.all([cloud.list(browsingFolder), cloud.list(person.id)]);
     renderCloud(selectId);
+  }
+
+  function cacheOwnProject(project) {
+    const { data, ...summary } = project;
+    ownCloudProjects = [summary, ...ownCloudProjects.filter(item => item.id !== summary.id)];
+    if (browsingFolder === person.id) cloudProjects = ownCloudProjects;
   }
 
   function renderFolders() {
@@ -585,8 +633,7 @@
     }, true),
     accept: (project, target) => {
       acceptCloudSave(project, target.name);
-      const { data, ...summary } = project;
-      if (browsingFolder === person.id) cloudProjects = [summary, ...cloudProjects.filter(item => item.id !== summary.id)];
+      cacheOwnProject(project);
       renderCloud();
     },
     changed: (phase, error) => {
@@ -616,8 +663,7 @@
     write: payload => cloudAction(() => cloud.create(payload), true),
     accept: async project => {
       const remembered = acceptCloudSave(project, project.name);
-      const { data, ...summary } = project;
-      if (browsingFolder === person.id) cloudProjects = [summary, ...cloudProjects.filter(item => item.id !== summary.id)];
+      cacheOwnProject(project);
       renderCloud(project.id);
       status("cloud-status");
       return remembered;
@@ -657,8 +703,7 @@
     await refreshAfterWrite(project.id);
   }
 
-  async function openCloud() {
-    const id = $("cloud-list").value;
+  async function openCloud(id, { fromHeader = false } = {}) {
     if (!id) return;
     const before = state;
     const input = $("cloud-name").value;
@@ -684,10 +729,10 @@
       if (compactMedia.matches) closeMobileSheet(canvas);
       return;
     }
-    activateOwnCloud(project, draft);
+    activateOwnCloud(project, draft, { fromHeader });
   }
 
-  function activateOwnCloud(project, draft = profiles.validate(project.data)) {
+  function activateOwnCloud(project, draft = profiles.validate(project.data), { fromHeader = false } = {}) {
     if (!cloudApi.owns(person, project)) throw new Error("El proyecto pertenece a otra carpeta.");
     const current = suspendedDraft?.state ?? state;
     const currentWasSaved = cloudApi.owns(person, cloudBinding) && !cloudApi.dirty(cloudBinding, profiles.validate(current), $("cloud-name").value);
@@ -699,6 +744,7 @@
     applyProjectDraft(draft);
     fitCompactProject();
     cloudBinding = cloudApi.bind(project);
+    cacheOwnProject(project);
     $("cloud-name").value = project.name;
     void rememberCloudBinding();
     observeCloud();
@@ -706,7 +752,7 @@
     renderCloud(project.id);
     status("cloud-status", `Proyecto abierto · ${project.name}`);
     if (compactMedia.matches) {
-      if (state.stage < model.lastStage) showMobileProject();
+      if (!fromHeader && state.stage < model.lastStage) showMobileProject();
       else closeMobileSheet(canvas);
     }
   }
@@ -744,6 +790,7 @@
     storeCloudUndo(await cloud.remove(project.id, project.revision, person.id));
     if (cloudBinding?.id === project.id) detachCloud();
     cloudProjects = cloudProjects.filter(item => item.id !== project.id);
+    ownCloudProjects = ownCloudProjects.filter(item => item.id !== project.id);
     renderCloud();
     status("cloud-status", `Proyecto eliminado online · ${project.name}`);
   }
@@ -798,8 +845,19 @@
     }
   }
 
+  function saveBeforeNavigation(localMessage) {
+    return cloudApi.flushBeforeFolderSwitch({
+      persist: () => { save(); requireStoredDraft(state, localMessage); },
+      queue: { flush: async () => { await firstSave.flush(true); await cloudAutosave.flush(true); } },
+      remember: rememberCloudBinding,
+      pending: () => pendingOwnChanges() || firstSave.pending,
+    });
+  }
+
   async function switchPerson() {
-    if (cloudBusy || folderSwitching) return;
+    if (cloudBusy || folderSwitching || projectSwitching) return;
+    closeProfile(true);
+    status("header-project-status");
     folderSwitching = true;
     cloudActions();
     scene?.stopMoving();
@@ -809,11 +867,7 @@
         requireStoredDraft(suspendedDraft.state);
         pending = pendingOwnChanges();
       } else {
-        pending = await cloudApi.flushBeforeFolderSwitch({
-          persist: () => { save(); requireStoredDraft(); },
-          queue: { flush: async () => { await firstSave.flush(true); await cloudAutosave.flush(true); } },
-          remember: rememberCloudBinding, pending: () => pendingOwnChanges() || firstSave.pending,
-        });
+        pending = await saveBeforeNavigation();
       }
       await cloudAction(async () => {
         const notice = pending ? "Quedaron cambios pendientes online. Tu borrador está guardado en este dispositivo." : "";
@@ -826,6 +880,7 @@
         } else status("cloud-status", "");
       });
     } catch (error) {
+      status("header-project-status", error.message, true);
       status("cloud-status", error.message, true);
     } finally {
       folderSwitching = false;
@@ -835,7 +890,48 @@
   $("folder-change").addEventListener("click", () => void switchPerson());
   $("foreign-copy").addEventListener("click", () => void cloudAction(copyForeign));
   $("foreign-return").addEventListener("click", returnOwnDraft);
-  $("cloud-open").addEventListener("click", () => void cloudAction(openCloud));
+  async function switchProjectView(open) {
+    if (cloudBusy || folderSwitching || projectSwitching) return false;
+    closeProfile();
+    projectSwitching = true;
+    cloudActions();
+    status("header-project-status");
+    scene?.stopMoving();
+    try {
+      if (!foreignProject) {
+        const pending = await saveBeforeNavigation("No se pudo guardar tu borrador en este dispositivo. Descargá un respaldo.");
+        if (pending) throw new Error("No se pudo guardar online. Tu borrador sigue abierto.");
+      }
+      return await open();
+    } catch (error) {
+      status("header-project-status", error.message, true);
+      status("cloud-status", error.message, true);
+      return false;
+    } finally {
+      projectSwitching = false;
+      cloudActions();
+      renderHeaderProjects();
+    }
+  }
+
+  $("header-project").addEventListener("change", event => {
+    const choice = event.target.value;
+    renderHeaderProjects();
+    const [source, id] = choice.split(":");
+    if (source === "online" && ownCloudProjects.some(project => project.id === id && cloudApi.owns(person, project))) {
+      if (foreignProject || cloudBinding?.id !== id) void switchProjectView(() => cloudAction(() => openCloud(id, { fromHeader: true }), true));
+    } else if (!foreignProject && source === "local" && id !== library.activeId) {
+      void switchProjectView(() => {
+        if (!changeProject({ kind: "open", id }, "Proyecto abierto", { fromHeader: true })) {
+          throw new Error($("project-status").textContent || "No se pudo abrir el proyecto.");
+        }
+      });
+    }
+  });
+  $("cloud-open").addEventListener("click", () => {
+    const id = $("cloud-list").value;
+    if (id && (foreignProject || cloudBinding?.id !== id)) void switchProjectView(() => cloudAction(() => openCloud(id), true));
+  });
   $("cloud-refresh").addEventListener("click", () => void cloudAction(async () => {
     if (!cloudReady) return initializeCloud();
     await refreshFolders();
@@ -1341,7 +1437,8 @@
     $("walk-toggle").hidden = !free && !compactMedia.matches;
     $("walk-toggle").disabled = !free || !scene?.available();
     $("mobile-build").disabled = readOnly || (!free && !moduleUndo);
-    for (const id of ["module-type", "module-finish", "delete-module", "next-stage", "restart"]) $(id).disabled = readOnly;
+    for (const id of ["module-type", "module-finish", "delete-module", "next-stage"]) $(id).disabled = readOnly;
+    $("restart").disabled = readOnly || cloudBusy || projectSwitching || folderSwitching;
     if (free) {
       const space = model.selectedSpace(state);
       const selected = state.modules.find(module => module.slot === state.selected);
@@ -1563,12 +1660,34 @@
     if (compactMedia.matches) showMobileBuild("modules");
     else $("delete-module").focus({ preventScroll: true });
   });
+  function closeProfile(restoreFocus = false) {
+    const menu = $("profile-menu");
+    if (!menu.open) return;
+    menu.open = false;
+    if (restoreFocus) menu.querySelector("summary").focus();
+  }
+
+  document.addEventListener("pointerdown", event => {
+    if (!$("profile-menu").contains(event.target)) closeProfile();
+  });
   $("restart").addEventListener("click", () => {
-    if (changeProject({ kind: "new" }, "Tutorial reiniciado en un nuevo proyecto.")) $("step-title").focus();
+    if (foreignProject) return;
+    closeProfile(true);
+    void switchProjectView(() => {
+      if (!changeProject({ kind: "new" }, "Tutorial reiniciado en un nuevo proyecto.")) {
+        throw new Error($("project-status").textContent || "No se pudo reiniciar el tutorial.");
+      }
+      $("step-title").focus();
+    });
   });
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape") return;
     if ($("folder-dialog").open) return;
+    if ($("profile-menu").open) {
+      event.preventDefault();
+      closeProfile(true);
+      return;
+    }
     if (mobileSheet.open) {
       event.preventDefault();
       closeMobileSheet();

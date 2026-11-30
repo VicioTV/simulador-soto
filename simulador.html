@@ -6,31 +6,46 @@
   <meta name="color-scheme" content="dark">
   <title>Simulador 3D · Proyecto Soto</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="css/site.css?v=77b420718bc4">
-  <link rel="stylesheet" href="css/simulator.css?v=77b420718bc4">
-  <script src="assets/vendor/three-0.160.0.min.js?v=77b420718bc4" defer></script>
-  <script src="js/simulator-model.js?v=77b420718bc4" defer></script>
-  <script src="js/simulator-projects.js?v=77b420718bc4" defer></script>
-  <script src="js/reset-epoch.js?v=77b420718bc4" defer></script>
-  <script src="js/cloud-projects.js?v=77b420718bc4" defer></script>
-  <script src="js/walk-input.js?v=77b420718bc4" defer></script>
+  <link rel="stylesheet" href="css/site.css?v=bc493b7310c6">
+  <link rel="stylesheet" href="css/simulator.css?v=bc493b7310c6">
+  <script src="assets/vendor/three-0.160.0.min.js?v=bc493b7310c6" defer></script>
+  <script src="js/simulator-model.js?v=bc493b7310c6" defer></script>
+  <script src="js/simulator-projects.js?v=bc493b7310c6" defer></script>
+  <script src="js/reset-epoch.js?v=bc493b7310c6" defer></script>
+  <script src="js/cloud-projects.js?v=bc493b7310c6" defer></script>
+  <script src="js/walk-input.js?v=bc493b7310c6" defer></script>
   <script>window.SotoCloudApiOrigin="https://simulador-soto.rodriguez26lucas.chatgpt.site";</script>
-  <script src="js/simulator.js?v=77b420718bc4" defer></script>
+  <script src="js/simulator.js?v=bc493b7310c6" defer></script>
 </head>
 <body class="simulator">
   <header class="sim-header">
     <h1>Simulador 3D</h1>
     <span class="sim-dimensions">M01 · 6 × 3&nbsp;m</span>
-    <span id="mobile-cloud" class="sim-mobile-cloud" hidden></span>
-    <div id="mobile-metrics" class="sim-mobile-metrics"></div>
+    <nav class="sim-header-controls" aria-label="Proyecto y perfil">
+      <div class="sim-header-project">
+        <label for="header-project">Proyectos</label>
+        <select id="header-project" class="sim-button" disabled></select>
+      </div>
+      <details class="sim-profile" id="profile-menu">
+        <summary class="sim-button">Mi perfil</summary>
+        <div class="sim-profile-content">
+          <p id="profile-name"></p>
+          <button class="sim-button" id="folder-change" type="button">Cambiar nombre</button>
+          <button class="sim-button sim-reset" id="restart" type="button">Reiniciar tutorial</button>
+        </div>
+      </details>
+    </nav>
+    <div class="sim-header-meta">
+      <div id="mobile-metrics" class="sim-mobile-metrics"></div>
+      <span id="mobile-cloud" class="sim-mobile-cloud" hidden></span>
+    </div>
+    <p class="sim-editor-note" id="header-project-status" role="status"></p>
     <section id="mobile-view-tools" class="sim-view-tools" aria-label="Controles de vista" hidden></section>
   </header>
   <main class="sim-main">
     <aside class="sim-panel" aria-label="Construcción de módulos">
       <details class="sim-projects" open>
         <summary>Proyectos</summary>
-        <p class="sim-editor-note" id="folder-current"></p>
-        <button class="sim-button" id="folder-change" type="button">Cambiar nombre</button>
         <p id="cloud-current" class="sim-measures"></p>
         <form id="cloud-form">
           <label for="cloud-name">Nombre del proyecto online</label>
@@ -146,7 +161,6 @@
         <p class="sim-editor-note" id="module-removal-status" role="status"></p>
         <p class="sim-scope">Modelo conceptual · perfiles, uniones y fundaciones pendientes de cálculo.</p>
         <p class="sim-status" id="storage-message" role="status"></p>
-        <button class="sim-button sim-reset" id="restart" type="button">Reiniciar tutorial</button>
       </div>
     </aside>
     <section class="sim-view" aria-label="Vista 3D del M01">
