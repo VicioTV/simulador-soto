@@ -142,7 +142,10 @@
   let state = restore.data;
   const preserveInvalid = restore.invalid;
   const savedProject = projects.active(library);
+  let canResumeDefault = false;
   try {
+    canResumeDefault = !restore.issue && !projectRestore.issue && library.items.length === 0 && !library.deletedProject &&
+      storage.getItem(profiles.key) === null;
     if (!preserveInvalid && !restore.issue && savedProject && storage.getItem(profiles.key) === null) {
       state = profiles.validate(savedProject.data);
     }
@@ -167,6 +170,9 @@
   let pendingCloudCreation = null;
   let cloudSavePhase = "";
   let cloudSaveError;
+  let cloudReady = false;
+  let firstSavePhase = "";
+  let firstSaveError;
   const cloudBindingKey = "soto-cloud-binding-v1";
   let storedCloudBinding = null;
   let bindingWrite = 0;
@@ -234,7 +240,7 @@
     $("project-current").textContent = `Proyecto actual · ${name || "Sin nombre"}`;
     if (updateName) {
       $("project-name").value = name;
-      if (!cloudBinding) $("cloud-name").value = name;
+      if (!cloudBinding) $("cloud-name").value = name || firstSave.name || cloudApi.defaultProjectName;
     }
     const list = $("project-list");
     const selection = list.value;
@@ -395,6 +401,8 @@
 
   function detachCloud() {
     cloudEpoch++;
+    canResumeDefault = false;
+    firstSave.reset();
     cloudBinding = null;
     pendingCloudCreation = null;
     bindingWrite++;
@@ -418,6 +426,7 @@
       if (bindingWrite !== write || storage.getItem(model.key) !== rawDraft || storage.getItem(cloudBindingKey) !== storedCloudBinding) return;
       storage.setItem(cloudBindingKey, encoded);
       storedCloudBinding = encoded;
+      return true;
     } catch { /* The online project is still usable in this tab. */ }
   }
 
@@ -432,6 +441,7 @@
       const resumed = await cloudApi.decodeBinding(storedCloudBinding, rawDraft, profiles.validate);
       if (!cloudApi.owns(person, resumed) || started !== cloudEpoch || state !== draft) return;
       cloudBinding = resumed;
+      if (firstSave.pending) firstSave.reset();
       $("cloud-name").value = resumed.draftName ?? resumed.name;
       observeCloud();
     } catch { /* Keep the loaded draft separate from named online projects. */ }
@@ -450,16 +460,17 @@
     $("cloud-current").textContent = foreignProject ?
       `${foreignProject.name} · ${foreignProject.folderName ?? "Sin asignar"} · Sólo lectura` : cloudBinding ?
       `${cloudBinding.name} · ${labels[cloudSavePhase] ?? labels.saved}` :
-      "Guardá el proyecto online una vez para activar el autoguardado.";
+      (firstSaveError?.message && firstSavePhase === "invalid" ? firstSaveError.message : labels[firstSavePhase]) ??
+      "Se guarda en tu carpeta al empezar a construir.";
     const pill = $("mobile-cloud");
     const short = { saved: "Guardado online", saving: "Guardando…", pending: "Pendiente", offline: "Sin conexión",
       conflict: "Conflicto", invalid: "Revisar guardado" };
-    const phase = foreignProject ? "readonly" : cloudSavePhase;
+    const phase = foreignProject ? "readonly" : cloudBinding ? cloudSavePhase : firstSavePhase;
     if (pill.dataset.phase !== phase) {
       pill.dataset.phase = phase;
       pill.textContent = foreignProject ? "Sólo lectura" : short[phase] ?? short.saved;
     }
-    pill.hidden = !foreignProject && (!compactMedia.matches || !cloudBinding);
+    pill.hidden = !foreignProject && (!compactMedia.matches || (!cloudBinding && !firstSavePhase));
     $("cloud-form").hidden = Boolean(foreignProject);
     $("foreign-actions").hidden = !foreignProject;
     $("device-projects").hidden = Boolean(foreignProject);
@@ -537,6 +548,7 @@
       cloudBusy = false;
       cloudActions();
       cloudAutosave.wake();
+      firstSave.wake();
     }
   }
 
@@ -555,8 +567,9 @@
     if (!cloudApi.owns(person, project)) throw new Error("El proyecto pertenece a otra carpeta.");
     cloudBinding = cloudApi.bind(project);
     if ($("cloud-name").value === input) $("cloud-name").value = project.name;
-    void rememberCloudBinding();
+    const remembered = rememberCloudBinding();
     observeCloud();
+    return remembered;
   }
 
   const cloudAutosave = cloudApi.autosave({
@@ -587,6 +600,35 @@
     },
   });
 
+  const firstSave = cloudApi.firstSave({
+    storage,
+    folder: person,
+    available: () => cloudReady && !cloudBusy && !foreignProject && !cloudBinding &&
+      !projects.active(library) && !preserveInvalid && !projectRestore.issue,
+    prepare: () => {
+      requireStoredDraft(state, "No se pudo guardar tu borrador en este dispositivo antes del primer guardado online.");
+      const input = $("cloud-name");
+      const name = projects.cleanName(input.value.trim() || cloudApi.defaultProjectName);
+      input.value = name;
+      return { name, data: profiles.validate(state) };
+    },
+    validate: profiles.validate,
+    write: payload => cloudAction(() => cloud.create(payload), true),
+    accept: async project => {
+      const remembered = acceptCloudSave(project, project.name);
+      const { data, ...summary } = project;
+      if (browsingFolder === person.id) cloudProjects = [summary, ...cloudProjects.filter(item => item.id !== summary.id)];
+      renderCloud(project.id);
+      status("cloud-status");
+      return remembered;
+    },
+    changed: (phase, error) => {
+      firstSavePhase = phase;
+      firstSaveError = error;
+      renderCloudCurrent();
+    },
+  });
+
   async function createCloud() {
     if (foreignProject) return;
     const input = $("cloud-name").value;
@@ -601,6 +643,7 @@
     if (started === cloudEpoch) {
       try {
         if (projects.active(library)) persistDevice(projects.switchProject(library, state, { kind: "new" }).library, state);
+        firstSave.reset();
         cloudAutosave.reset();
         acceptCloudSave(project, input);
         renderProjects({ updateName: false });
@@ -662,7 +705,10 @@
     renderProjects();
     renderCloud(project.id);
     status("cloud-status", `Proyecto abierto · ${project.name}`);
-    if (compactMedia.matches) closeMobileSheet(canvas);
+    if (compactMedia.matches) {
+      if (state.stage < model.lastStage) showMobileProject();
+      else closeMobileSheet(canvas);
+    }
   }
 
   function returnOwnDraft() {
@@ -714,6 +760,7 @@
     event.preventDefault();
     if (foreignProject) return;
     if (cloudBinding) void cloudAutosave.flush(true);
+    else if (firstSave.pending) void firstSave.flush(true);
     else void cloudAction(createCloud);
   });
   $("cloud-copy").addEventListener("click", () => void cloudAction(createCloud));
@@ -721,7 +768,11 @@
     observeCloud();
     if (cloudBinding) void rememberCloudBinding();
   });
-  window.addEventListener("online", cloudAutosave.online);
+  window.addEventListener("online", () => {
+    cloudAutosave.online();
+    firstSave.online();
+    if (!cloudReady) void cloudAction(initializeCloud);
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) void cloudAutosave.flush();
   });
@@ -739,9 +790,11 @@
     return cloudApi.owns(person, cloudBinding) && cloudApi.dirty(cloudBinding, profiles.validate(draft), $("cloud-name").value);
   }
 
-  function requireStoredDraft(draft = state) {
+  function requireStoredDraft(draft = state, message = "No se pudo guardar tu borrador antes de cambiar de nombre. Volvé a tu proyecto y descargá un respaldo.") {
     if (storage?.getItem(profiles.key) !== JSON.stringify(profiles.validate(draft))) {
-      throw new Error("No se pudo guardar tu borrador antes de cambiar de nombre. Volvé a tu proyecto y descargá un respaldo.");
+      const error = new Error(message);
+      error.status = 400;
+      throw error;
     }
   }
 
@@ -758,7 +811,8 @@
       } else {
         pending = await cloudApi.flushBeforeFolderSwitch({
           persist: () => { save(); requireStoredDraft(); },
-          queue: cloudAutosave, remember: rememberCloudBinding, pending: pendingOwnChanges,
+          queue: { flush: async () => { await firstSave.flush(true); await cloudAutosave.flush(true); } },
+          remember: rememberCloudBinding, pending: () => pendingOwnChanges() || firstSave.pending,
         });
       }
       await cloudAction(async () => {
@@ -766,6 +820,7 @@
         const next = await choosePerson(true, notice);
         if (next && next.id !== person.id) {
           cloudEpoch++;
+          cloudReady = false;
           cloudAutosave.reset();
           window.location.reload();
         } else status("cloud-status", "");
@@ -782,6 +837,7 @@
   $("foreign-return").addEventListener("click", returnOwnDraft);
   $("cloud-open").addEventListener("click", () => void cloudAction(openCloud));
   $("cloud-refresh").addEventListener("click", () => void cloudAction(async () => {
+    if (!cloudReady) return initializeCloud();
     await refreshFolders();
     await refreshCloud();
     status("cloud-status", cloudProjects.length ? "" : "Esta carpeta está vacía.");
@@ -802,21 +858,35 @@
   renderFolders();
   renderCloud();
   status("project-status", projectRestore.issue || projectRestore.notice || "", Boolean(projectRestore.issue));
-  void cloudAction(async () => {
+  async function initializeCloud() {
     await resumeCloudBinding();
     await refreshFolders();
     await refreshCloud();
+    const candidate = () => cloudApi.defaultProject({
+      folder: person, items: cloudProjects, fresh: canResumeDefault && !cloudBinding && !foreignProject,
+      draft: profiles.validate(state), initial: profiles.initial(), pending: firstSave.pending,
+    });
+    const existing = candidate();
+    if (existing) {
+      const project = await cloud.open(existing.id);
+      if (candidate()?.id === existing.id) activateOwnCloud(project);
+    }
+    canResumeDefault = false;
+    cloudReady = true;
     status("cloud-status", cloudProjects.length ? "" : "Esta carpeta está vacía.");
-  });
+  }
+  void cloudAction(initializeCloud);
 
   function update(next, message, stayInPlan = false) {
     if (foreignProject) return;
+    const startsProject = !cloudBinding && !projects.active(library) && !cloudApi.sameContent(profiles.validate(state), profiles.validate(next));
     if (!stayInPlan) cancelWallDrawing();
     const content = ["stage", "modules", "partitions", "openings", "poses", "removedWalls", "removedObjects", "addedObjects"];
     if (moduleUndo && content.some(key => state[key] !== next[key])) clearModuleUndo();
     state = next;
     render();
     save();
+    if (startsProject) firstSave.enqueue();
     if (message) $("action-message").textContent = message;
   }
 

@@ -116,6 +116,118 @@
     return JSON.stringify([name.trim(), content]);
   }
 
+  const defaultProjectName = "Mi primer proyecto";
+  const sameContent = (a, b) => contentSignature(a, "") === contentSignature(b, "");
+  const defaultProject = ({ folder, items, fresh, draft, initial, pending }) => fresh && !pending && sameContent(draft, initial) ?
+    items.find(item => owns(folder, item) && item.name === defaultProjectName) : undefined;
+
+  function firstSave({ storage, folder, available, prepare, validate, write, accept, changed, id = () => crypto.randomUUID(),
+    now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, delay = 1200 }) {
+    const key = "soto-cloud-first-post-v1";
+    let payload = restore();
+    let armed = Boolean(payload);
+    let phase = armed ? "pending" : "";
+    let due = 0;
+    let attempts = 0;
+    let epoch = 0;
+    let running = false;
+    let blocked = false;
+    let timer;
+    let error;
+
+    function restore() {
+      try {
+        const entry = JSON.parse(storage.getItem(key));
+        if (entry?.actingFolderId !== folder.id || !folderIdPattern.test(entry.idempotencyKey ?? "") ||
+            typeof entry.name !== "string" || !entry.name.trim() || entry.name.length > 80) return null;
+        return { ...entry, data: validate(entry.data) };
+      } catch { return null; }
+    }
+
+    function wake() {
+      clearTimer(timer);
+      changed(phase, error);
+      if (armed && !blocked && !running && attempts < 5 && available()) {
+        timer = setTimer(() => void flush(), Math.max(0, due - now()));
+      }
+    }
+
+    function enqueue() {
+      if (!armed || (phase !== "offline" && !running)) due = now() + delay;
+      armed = true;
+      if (!phase) phase = "pending";
+      wake();
+    }
+
+    function clearPayload() {
+      try {
+        if (payload && payload.idempotencyKey === restore()?.idempotencyKey) storage.removeItem(key);
+      } catch { /* A later retry uses the same idempotency key. */ }
+      payload = null;
+    }
+
+    async function flush(manual = false) {
+      if (!armed || running || !available() || (!manual && (blocked || attempts >= 5))) return;
+      if (manual) attempts = 0;
+      const started = epoch;
+      running = true;
+      phase = "saving";
+      wake();
+      try {
+        if (!payload) {
+          const pending = restore() ?? { ...prepare(), actingFolderId: folder.id, idempotencyKey: id() };
+          const serialized = JSON.stringify(pending);
+          try {
+            storage.setItem(key, serialized);
+            if (storage.getItem(key) !== serialized) throw new Error("No se pudo registrar el primer guardado.");
+          } catch {
+            const failure = new Error("No se pudo registrar el primer guardado en este dispositivo.");
+            failure.status = 400;
+            throw failure;
+          }
+          payload = pending;
+        }
+        const project = await write(payload);
+        if (started !== epoch) return;
+        const durable = await accept(project);
+        if (started !== epoch) return;
+        if (durable) clearPayload();
+        armed = false;
+        phase = "";
+        error = undefined;
+        blocked = false;
+      } catch (failure) {
+        if (started !== epoch) return;
+        error = failure;
+        attempts++;
+        blocked = Boolean(failure.status >= 400 && failure.status < 500 && failure.status !== 429);
+        phase = failure.status === 409 && failure.latest ? "conflict" : blocked ? "invalid" : "offline";
+        due = now() + Math.min(30000, 2000 * 2 ** (attempts - 1));
+      } finally {
+        running = false;
+        wake();
+      }
+    }
+
+    function reset() {
+      epoch++;
+      clearPayload();
+      armed = blocked = false;
+      attempts = 0;
+      phase = "";
+      error = undefined;
+      wake();
+    }
+
+    function online() {
+      attempts = 0;
+      due = now();
+      wake();
+    }
+
+    return { get pending() { return armed; }, get name() { return payload?.name; }, enqueue, flush, wake, reset, online };
+  }
+
   const signatures = new WeakMap();
   function savedSignature(binding) {
     if (!signatures.has(binding)) signatures.set(binding, contentSignature(JSON.parse(binding.snapshot), binding.name));
@@ -257,7 +369,7 @@
   }
 
   const api = { client, bind, dirty, autosave, encodeBinding, decodeBinding, owns, readIdentity, saveIdentity, folderStorage, adoptLocal,
-    flushBeforeFolderSwitch };
+    flushBeforeFolderSwitch, defaultProjectName, sameContent, defaultProject, firstSave };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else window.SotoCloudProjects = api;
 })();
