@@ -182,7 +182,7 @@
 .sim-walk-toggle { pointer-events: auto; white-space: nowrap; }
 .sim-view.is-walking canvas { cursor: move; }
 #walk-controls .sim-button { touch-action: none; }
-:is([data-walk], [data-look], [data-orbit-hold], .sim-walk-stick) {
+:is([data-walk], [data-look], [data-orbit-hold], .sim-walk-stick, .sim-walk-stick *) {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -440,23 +440,6 @@
   inset-inline: max(.5rem, env(safe-area-inset-left)) max(.5rem, env(safe-area-inset-right));
 }
 .compact-ui #walk-controls { display: none; }
-.compact-ui .sim-view.is-walking #walk-controls {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  display: grid;
-  grid-template-areas: ". forward ." "left . right" ". back .";
-  grid-template-columns: repeat(3, 44px);
-  grid-template-rows: repeat(3, 44px);
-  gap: .12rem;
-  pointer-events: auto;
-}
-.compact-ui #walk-controls [data-look] { display: none; }
-.compact-ui #walk-controls .sim-button { padding: 0; background: #171b19ed; font-size: 1.15rem; }
-.compact-ui #walk-controls [data-walk="forward"] { grid-area: forward; }
-.compact-ui #walk-controls [data-walk="back"] { grid-area: back; }
-.compact-ui #walk-controls [data-walk="left"] { grid-area: left; }
-.compact-ui #walk-controls [data-walk="right"] { grid-area: right; }
 .compact-ui .sim-view.is-walking .sim-walk-stick {
   position: absolute;
   z-index: 1;
@@ -474,6 +457,7 @@
   cursor: grab;
 }
 #look-stick { right: max(.5rem, calc(16.6667% - 48px), env(safe-area-inset-right)); }
+#walk-stick { left: max(.5rem, calc(16.6667% - 48px), env(safe-area-inset-left)); }
 .sim-walk-stick span {
   width: 36px;
   height: 36px;

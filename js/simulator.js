@@ -3,7 +3,6 @@
 (function () {
   const profiles = window.SotoSimulatorModel;
   const projects = window.SotoSimulatorProjects;
-  const publishedHouse = window.SotoPublishedHouse;
   const cloudApi = window.SotoCloudProjects;
   const cloud = cloudApi.client(window.fetch.bind(window), window.SotoCloudApiOrigin);
   let model, width, bay, eave, overhang, ridge;
@@ -22,7 +21,7 @@
   const cameraButtons = [...document.querySelectorAll("[data-camera]")];
   const orbitHoldButtons = [...document.querySelectorAll("[data-orbit-hold]")];
   const movementButtons = [...document.querySelectorAll("[data-walk], [data-look]")];
-  for (const control of [...movementButtons, ...orbitHoldButtons, $("look-stick")]) {
+  for (const control of [...movementButtons, ...orbitHoldButtons, $("walk-stick"), $("look-stick")]) {
     for (const eventName of ["contextmenu", "selectstart", "dragstart"]) {
       control.addEventListener(eventName, event => event.preventDefault());
     }
@@ -85,6 +84,7 @@
   }
 
   const storage = getStorage();
+  const reset = window.SotoResetEpoch.resetOnce(storage);
   const restore = profiles.load(storage);
   const projectRestore = projects.read(storage);
   let library = projectRestore.data;
@@ -140,7 +140,7 @@
   }
   useProfile();
   $("storage-message").textContent = preserveInvalid ?
-    "Se conservó el borrador local inválido. Podés seguir en esta pestaña y descargar un respaldo." : restore.issue;
+    "Se conservó el borrador local inválido. Podés seguir en esta pestaña y descargar un respaldo." : reset.issue || restore.issue;
   function save() {
     observeCloud();
     if (preserveInvalid) return;
@@ -268,9 +268,6 @@
   $("project-new").addEventListener("click", () => changeProject({ kind: "new" }, "Nuevo proyecto abierto."));
   $("project-list").addEventListener("change", updateProjectActions);
   $("project-open").addEventListener("click", () => changeProject({ kind: "open", id: $("project-list").value }, "Proyecto abierto"));
-  $("project-published-house").addEventListener("click", () => {
-    changeProject({ kind: "import", name: publishedHouse.name, data: publishedHouse.data }, "Copia de la casa abierta");
-  });
   $("project-delete").addEventListener("click", () => {
     try {
       requireProjectStorage();
@@ -2030,6 +2027,7 @@
     const orbitInputs = new Map();
     const releaseEvents = ["pointerup", "pointercancel", "lostpointercapture"];
     const { joystick, lookBy, lookStep } = window.SotoWalkInput;
+    const walkStick = bindStick($("walk-stick"));
     const lookStick = bindStick($("look-stick"));
     const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
     const azimuthWrap = azimuth => Math.atan2(Math.sin(azimuth), Math.cos(azimuth));
@@ -2080,8 +2078,8 @@
       } else if (walker) {
         camera.up.set(0, 1, 0);
         const pressed = new Set(movement.values());
-        const across = Number(pressed.has("right")) - Number(pressed.has("left"));
-        const forward = Number(pressed.has("forward")) - Number(pressed.has("back"));
+        const across = walkStick.value.across + Number(pressed.has("right")) - Number(pressed.has("left"));
+        const forward = walkStick.value.forward + Number(pressed.has("forward")) - Number(pressed.has("back"));
         const turning = Boolean(lookStick.value.across || lookStick.value.forward);
         moving = Boolean(across || forward || turning);
         if (turning) Object.assign(walker, lookStep(walker, lookStick.value, elapsed));
@@ -2231,6 +2229,7 @@
     function stopMoving() {
       movement.clear();
       lastFrame = 0;
+      walkStick.resetControl();
       lookStick.resetControl();
       const captured = [...orbitInputs];
       orbitInputs.clear();
@@ -2245,7 +2244,7 @@
     }
 
     function resetClockIfIdle() {
-      if (!movement.size && !orbitInputs.size && !lookStick.value.across && !lookStick.value.forward) lastFrame = 0;
+      if (!movement.size && !orbitInputs.size && ![walkStick, lookStick].some(({ value }) => value.across || value.forward)) lastFrame = 0;
     }
 
     function bindStick(control) {
@@ -2271,6 +2270,9 @@
         control.setPointerCapture(event.pointerId);
         move(event);
       });
+      control.addEventListener("touchstart", event => {
+        if (walker && compactMedia.matches && event.cancelable) event.preventDefault();
+      }, { passive: false });
       control.addEventListener("pointermove", move);
       for (const eventName of releaseEvents) control.addEventListener(eventName, event => {
         if (!stick.release(event.pointerId)) return;
@@ -2357,7 +2359,7 @@
       event.preventDefault();
       actions[keys[event.key]]();
     }
-    for (const target of [canvas, lookStick.control]) {
+    for (const target of [canvas, walkStick.control, lookStick.control]) {
       target.addEventListener("keydown", handleCameraKey);
       target.addEventListener("keyup", event => stopInput(Object.hasOwn(walkKeys, event.code) ? event.code : event.key));
       target.addEventListener("blur", stopMoving);
