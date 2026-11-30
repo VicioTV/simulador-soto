@@ -6,16 +6,16 @@
   <meta name="color-scheme" content="dark">
   <title>Simulador 3D · Proyecto Soto</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="css/site.css?v=bc493b7310c6">
-  <link rel="stylesheet" href="css/simulator.css?v=bc493b7310c6">
-  <script src="assets/vendor/three-0.160.0.min.js?v=bc493b7310c6" defer></script>
-  <script src="js/simulator-model.js?v=bc493b7310c6" defer></script>
-  <script src="js/simulator-projects.js?v=bc493b7310c6" defer></script>
-  <script src="js/reset-epoch.js?v=bc493b7310c6" defer></script>
-  <script src="js/cloud-projects.js?v=bc493b7310c6" defer></script>
-  <script src="js/walk-input.js?v=bc493b7310c6" defer></script>
+  <link rel="stylesheet" href="css/site.css?v=a49744025aa4">
+  <link rel="stylesheet" href="css/simulator.css?v=a49744025aa4">
+  <script src="assets/vendor/three-0.160.0.min.js?v=a49744025aa4" defer></script>
+  <script src="js/simulator-model.js?v=a49744025aa4" defer></script>
+  <script src="js/simulator-projects.js?v=a49744025aa4" defer></script>
+  <script src="js/reset-epoch.js?v=a49744025aa4" defer></script>
+  <script src="js/cloud-projects.js?v=a49744025aa4" defer></script>
+  <script src="js/walk-input.js?v=a49744025aa4" defer></script>
   <script>window.SotoCloudApiOrigin="https://simulador-soto.rodriguez26lucas.chatgpt.site";</script>
-  <script src="js/simulator.js?v=bc493b7310c6" defer></script>
+  <script src="js/simulator.js?v=a49744025aa4" defer></script>
 </head>
 <body class="simulator">
   <header class="sim-header">
@@ -26,6 +26,7 @@
         <label for="header-project">Proyectos</label>
         <select id="header-project" class="sim-button" disabled></select>
       </div>
+      <button class="sim-button sim-header-project-action" id="mobile-project" type="button" aria-haspopup="dialog" aria-controls="mobile-sheet" aria-expanded="false">Proyecto</button>
       <details class="sim-profile" id="profile-menu">
         <summary class="sim-button">Mi perfil</summary>
         <div class="sim-profile-content">
@@ -41,6 +42,22 @@
     </div>
     <p class="sim-editor-note" id="header-project-status" role="status"></p>
     <section id="mobile-view-tools" class="sim-view-tools" aria-label="Controles de vista" hidden></section>
+    <section id="mobile-build-tools" class="sim-build-tools" aria-label="Herramientas de construcción" hidden>
+      <div id="mobile-build-categories" role="group" aria-label="Elegir herramienta">
+        <button class="sim-button" type="button" data-build-category="modules" aria-controls="mobile-modules" aria-expanded="false">Módulos</button>
+        <button class="sim-button" type="button" data-build-category="walls" aria-controls="mobile-walls" aria-expanded="false">Paredes</button>
+        <button class="sim-button" type="button" data-build-category="openings" aria-controls="mobile-openings" aria-expanded="false">Aberturas</button>
+        <button class="sim-button" type="button" data-build-category="objects" aria-controls="mobile-objects" aria-expanded="false">Objetos</button>
+      </div>
+      <div class="sim-build-options">
+        <div id="mobile-build-undo" class="sim-build-undo"></div>
+        <div id="mobile-modules" hidden></div>
+        <div id="mobile-walls" class="sim-tool-rail" hidden></div>
+        <div id="mobile-openings" class="sim-tool-rail" hidden></div>
+        <div id="mobile-objects" hidden></div>
+        <p id="mobile-draw-status" class="sim-editor-note" role="status"></p>
+      </div>
+    </section>
   </header>
   <main class="sim-main">
     <aside class="sim-panel" aria-label="Construcción de módulos">
@@ -101,16 +118,6 @@
         <p class="sim-editor-note" id="project-status" role="status"></p>
         </details>
       </details>
-      <section id="tutorial">
-        <p id="step-count" class="sim-eyebrow"></p>
-        <h2 id="step-title" tabindex="-1"></h2>
-        <p id="step-description"></p>
-        <ol id="step-list" class="sim-stages" aria-label="Etapas del tutorial"></ol>
-        <div class="sim-actions">
-          <button class="sim-button sim-primary" id="next-stage" type="button"></button>
-          <button class="sim-button" id="previous-stage" type="button">Atrás</button>
-        </div>
-      </section>
       <section id="free-mode" hidden>
         <p class="sim-eyebrow">Modo libre</p>
         <h2 id="free-title" tabindex="-1">Ampliar el M01</h2>
@@ -165,6 +172,16 @@
     </aside>
     <section class="sim-view" aria-label="Vista 3D del M01">
       <canvas id="scene" tabindex="0" aria-label="Modelo tridimensional. Usá las flechas para girar y más o menos para acercar o alejar." aria-describedby="camera-help"></canvas>
+      <section id="tutorial" class="sim-tutorial" aria-labelledby="step-title" hidden>
+        <div aria-live="polite">
+          <h2 id="step-title" tabindex="-1"></h2>
+          <p id="step-description"></p>
+        </div>
+        <div class="sim-actions">
+          <button class="sim-button sim-primary" id="next-stage" type="button">Siguiente</button>
+          <button class="sim-button sim-previous-stage" id="previous-stage" type="button" hidden>Atrás</button>
+        </div>
+      </section>
       <div class="sim-viewport-info">
         <p id="scene-label" class="sim-view-label"></p>
         <p id="scene-metrics" class="sim-metrics"></p>
@@ -240,30 +257,9 @@
         </div>
         <button class="sim-button sim-primary sim-walk-toggle" id="walk-toggle" type="button" aria-pressed="false" hidden>Caminar</button>
       </div>
-      <section id="mobile-build-tools" class="sim-inline-tools sim-build-tools" aria-label="Herramientas de construcción" hidden>
-        <div class="sim-inline-header">
-          <button class="sim-button sim-inline-close" id="mobile-build-close" type="button" aria-label="Cerrar Construir" title="Cerrar Construir">×</button>
-        <div id="mobile-build-categories" class="sim-tool-rail" role="group" aria-label="Elegir herramienta">
-          <button class="sim-button" type="button" data-build-category="modules" aria-controls="mobile-modules" aria-pressed="false">Módulos</button>
-          <button class="sim-button" type="button" data-build-category="walls" aria-controls="mobile-walls" aria-pressed="false">Paredes</button>
-          <button class="sim-button" type="button" data-build-category="openings" aria-controls="mobile-openings" aria-pressed="false">Aberturas</button>
-          <button class="sim-button" type="button" data-build-category="objects" aria-controls="mobile-objects" aria-pressed="false">Objetos</button>
-        </div>
-        </div>
-        <div id="mobile-build-undo" class="sim-build-undo"></div>
-        <div id="mobile-modules" hidden></div>
-        <div id="mobile-walls" class="sim-tool-rail" hidden></div>
-        <div id="mobile-openings" class="sim-tool-rail" hidden></div>
-        <div id="mobile-objects" hidden></div>
-        <p id="mobile-draw-status" class="sim-editor-note" role="status"></p>
-      </section>
+      <div id="mobile-walk"></div>
     </section>
   </main>
-  <nav id="mobile-dock" class="sim-mobile-dock" aria-label="Herramientas del simulador" hidden>
-    <button class="sim-button" id="mobile-project" type="button" aria-haspopup="dialog" aria-controls="mobile-sheet" aria-expanded="false">Proyecto</button>
-    <button class="sim-button" id="mobile-build" type="button" aria-controls="mobile-build-tools" aria-expanded="false">Construir</button>
-    <div id="mobile-walk"></div>
-  </nav>
   <dialog class="sim-panel sim-sheet" id="mobile-sheet" aria-labelledby="mobile-sheet-title">
     <header class="sim-sheet-header">
       <h2 id="mobile-sheet-title">Proyecto</h2>

@@ -34,8 +34,8 @@
     "Cuatro columnas marcan los 3 m de altura lateral.",
     "Dos marcos a 15° definen el perfil. La cumbrera queda a 4,07 m.",
     "Las líneas longitudinales y diagonales representan correas y arriostramientos.",
+    "La chapa cubre la estructura. El módulo está completo.",
   ];
-  const stepActions = ["Mostrar apoyos", "Mostrar columnas", "Mostrar marcos", "Mostrar correas y diagonales", "Colocar cubierta de chapa"];
   const gridStepText = [
     "La huella de 6 × 3 m marca las cuatro esquinas del módulo.",
     "Cuatro bases de hormigón reciben los pilares.",
@@ -43,9 +43,8 @@
     "Los herrajes marcan la unión entre los pilares y las vigas.",
     "Las vigas longitudinales enlazan los pilares.",
     "Los marcos, la cumbrera y las correas forman la estructura de techo.",
+    "La chapa cubre la estructura. El módulo está completo.",
   ];
-  const gridStepActions = ["Colocar cuatro bases", "Colocar cuatro pilares", "Colocar los herrajes", "Colocar las vigas",
-    "Completar la estructura de techo", "Colocar la chapa"];
   const typeText = {
     chapa: "Cubierta opaca con aleros laterales.",
     transparente: "Faldones translúcidos para explorar el ingreso de luz.",
@@ -157,6 +156,8 @@
   let scenePieces = [];
   let drawing = null;
   let moduleUndo = null;
+  let tutorialClosing = false;
+  const editingReady = () => state.stage === model.lastStage && !tutorialClosing;
   let cloudProjects = [];
   let ownCloudProjects = [];
   let folders = [person];
@@ -192,11 +193,6 @@
     ({ width, bay, eave, overhang } = model.dimensions);
     ridge = model.roofHeight(width / 2);
     document.querySelector(".sim-dimensions").textContent = `M01 · ${width} × ${bay} m`;
-    $("step-list").replaceChildren(...model.stageTitles.map(title => {
-      const item = document.createElement("li");
-      item.textContent = title;
-      return item;
-    }));
     $("module-type").replaceChildren(...Object.entries(model.types).map(([id, label]) => new Option(label, id)));
     $("module-finish").replaceChildren(...Object.entries(model.finishes).map(([id, label]) => new Option(label, id)));
     $("catalog-object").replaceChildren(new Option("Elegí qué colocar", ""), ...Object.entries(objectNames)
@@ -288,10 +284,12 @@
 
   function applyProjectDraft(draft, undo = null) {
     cancelWallDrawing();
+    closeMobileBuild();
     pendingSlot = null;
     hoverSlot = null;
     scene?.endWalk();
     state = draft;
+    tutorialClosing = false;
     if (model !== profiles.forProject(draft)) useProfile();
     moduleUndo = undo;
     scene?.restoreCamera();
@@ -305,7 +303,7 @@
     render();
   }
 
-  function changeProject(operation, message, { fromHeader = false } = {}) {
+  function changeProject(operation, message) {
     if (foreignProject) return false;
     try {
       requireProjectStorage();
@@ -318,10 +316,7 @@
       renderProjects();
       const name = projects.active(library)?.name;
       status("project-status", name ? `${message} · ${name}` : message);
-      if (compactMedia.matches) {
-        if (!fromHeader && state.stage < model.lastStage) showMobileProject();
-        else closeMobileSheet(canvas);
-      }
+      if (compactMedia.matches) closeMobileSheet(canvas);
       return true;
     } catch (error) {
       status("project-status", error.message, true);
@@ -703,7 +698,7 @@
     await refreshAfterWrite(project.id);
   }
 
-  async function openCloud(id, { fromHeader = false } = {}) {
+  async function openCloud(id) {
     if (!id) return;
     const before = state;
     const input = $("cloud-name").value;
@@ -729,10 +724,10 @@
       if (compactMedia.matches) closeMobileSheet(canvas);
       return;
     }
-    activateOwnCloud(project, draft, { fromHeader });
+    activateOwnCloud(project, draft);
   }
 
-  function activateOwnCloud(project, draft = profiles.validate(project.data), { fromHeader = false } = {}) {
+  function activateOwnCloud(project, draft = profiles.validate(project.data)) {
     if (!cloudApi.owns(person, project)) throw new Error("El proyecto pertenece a otra carpeta.");
     const current = suspendedDraft?.state ?? state;
     const currentWasSaved = cloudApi.owns(person, cloudBinding) && !cloudApi.dirty(cloudBinding, profiles.validate(current), $("cloud-name").value);
@@ -751,10 +746,7 @@
     renderProjects();
     renderCloud(project.id);
     status("cloud-status", `Proyecto abierto · ${project.name}`);
-    if (compactMedia.matches) {
-      if (!fromHeader && state.stage < model.lastStage) showMobileProject();
-      else closeMobileSheet(canvas);
-    }
+    if (compactMedia.matches) closeMobileSheet(canvas);
   }
 
   function returnOwnDraft() {
@@ -919,10 +911,10 @@
     renderHeaderProjects();
     const [source, id] = choice.split(":");
     if (source === "online" && ownCloudProjects.some(project => project.id === id && cloudApi.owns(person, project))) {
-      if (foreignProject || cloudBinding?.id !== id) void switchProjectView(() => cloudAction(() => openCloud(id, { fromHeader: true }), true));
+      if (foreignProject || cloudBinding?.id !== id) void switchProjectView(() => cloudAction(() => openCloud(id), true));
     } else if (!foreignProject && source === "local" && id !== library.activeId) {
       void switchProjectView(() => {
-        if (!changeProject({ kind: "open", id }, "Proyecto abierto", { fromHeader: true })) {
+        if (!changeProject({ kind: "open", id }, "Proyecto abierto")) {
           throw new Error($("project-status").textContent || "No se pudo abrir el proyecto.");
         }
       });
@@ -1005,7 +997,9 @@
   function renderLayers(free) {
     const canDraw = free && scene?.available() && !foreignProject;
     $("draw-tools").hidden = !canDraw;
-    for (const button of buildCategories) button.disabled = button.dataset.buildCategory !== "modules" && !canDraw;
+    for (const button of buildCategories) {
+      button.disabled = !free || Boolean(foreignProject) || (button.dataset.buildCategory !== "modules" && !canDraw);
+    }
     $("select-plan").disabled = !canDraw;
     $("module-select").disabled = !free || pendingSlot !== null;
     $("view-layers").hidden = !compactMedia.matches && (!free || !scene?.available() || Boolean(drawing));
@@ -1080,7 +1074,7 @@
     canvas.setAttribute("aria-label", partitionMode(mode) ? "Plano del módulo. Marcá el inicio y el final. También podés usar las flechas y Enter." :
       mode ? "Plano del módulo. Marcá una pared o abertura. También podés usar las flechas y Enter." :
         "Modelo tridimensional. Usá las flechas para girar y más o menos para acercar o alejar.");
-    renderLayers(state.stage === model.lastStage);
+    renderLayers(editingReady());
     renderPlanContext();
     scene?.layers();
     scene?.refreshMarks();
@@ -1093,7 +1087,14 @@
     status("draw-measure");
     status("draw-status", focus ? (partitionMode(mode) ? "Dibujo cancelado." : "Edición en planta terminada.") : "");
     drawingUi(false);
-    if (focus) (compactMedia.matches ? $("mobile-build") : $(planButtons[mode] ?? "select-plan")).focus({ preventScroll: true });
+    if (focus) planButtonFor(mode).focus({ preventScroll: true });
+  }
+
+  function planButtonFor(mode) {
+    if (!compactMedia.matches || mode === "select") return $(planButtons[mode] ?? "select-plan");
+    const category = partitionMode(mode) || mode === "erase" ? "walls" :
+      mode === "addObject" || mode === "object" ? "objects" : "openings";
+    return buildCategories.find(button => button.dataset.buildCategory === category);
   }
 
   function markWallPoint(worldPoint, commit) {
@@ -1138,7 +1139,7 @@
           cancelWallDrawing();
           update(next.data);
           status("draw-status", `${partitionName(next.id)} creado · ${number(value.length, 2)} m`);
-          (compactMedia.matches ? $("mobile-build") : $(planButtons[mode])).focus({ preventScroll: true });
+          planButtonFor(mode).focus({ preventScroll: true });
         }
         return;
       }
@@ -1153,7 +1154,7 @@
   }
 
   function startPlan(mode) {
-    if (foreignProject) return;
+    if (!editingReady() || foreignProject) return;
     if (drawing?.mode === mode && !drawing.partitionId && !drawing.copy) {
       cancelWallDrawing(true);
       return;
@@ -1425,18 +1426,18 @@
   });
 
   function render() {
-    const free = state.stage === model.lastStage;
+    const free = editingReady();
     const readOnly = Boolean(foreignProject);
     const pieces = model.piecesFor(state);
     scenePieces = pieces;
     $("tutorial").hidden = free;
+    canvas.parentElement.classList.toggle("has-tutorial", !free);
     $("free-mode").hidden = !free;
     $("undo-module-delete").hidden = !moduleUndo || readOnly;
     renderLayers(free);
     renderPlanContext();
-    $("walk-toggle").hidden = !free && !compactMedia.matches;
+    $("walk-toggle").hidden = !free;
     $("walk-toggle").disabled = !free || !scene?.available();
-    $("mobile-build").disabled = readOnly || (!free && !moduleUndo);
     for (const id of ["module-type", "module-finish", "delete-module", "next-stage"]) $(id).disabled = readOnly;
     $("restart").disabled = readOnly || cloudBusy || projectSwitching || folderSwitching;
     if (free) {
@@ -1483,18 +1484,14 @@
       if (pendingSlot !== null) renderDirections(slots);
 
     } else {
-      $("step-count").textContent = `Tutorial · paso ${state.stage + 1} de ${model.stageTitles.length}`;
-      $("step-title").textContent = model.stageTitles[state.stage];
+      $("step-title").textContent = `Tutorial: ${model.stageTitles[state.stage]}`;
       $("step-description").textContent = (model.grid ? gridStepText : stepText)[state.stage];
-      $("next-stage").textContent = (model.grid ? gridStepActions : stepActions)[state.stage];
-      $("previous-stage").disabled = readOnly || state.stage === 0;
-      [...$("step-list").children].forEach((item, index) => {
-        item.classList.toggle("sim-done", index < state.stage);
-        if (index === state.stage) item.setAttribute("aria-current", "step");
-        else item.removeAttribute("aria-current");
-      });
+      $("next-stage").textContent = tutorialClosing ? "Terminar" : "Siguiente";
+      $("next-stage").hidden = readOnly;
+      $("previous-stage").hidden = readOnly || state.stage === 0 || tutorialClosing;
       $("scene-label").textContent = `M01 · ${model.stageTitles[state.stage]}`;
-      $("scene-metrics").textContent = `${state.stage === 0 ? "En replanteo" : "En montaje"} · ${width} × ${bay} m previstos`;
+      $("scene-metrics").textContent = tutorialClosing ? `M01 completo · ${width} × ${bay} m` :
+        `${state.stage === 0 ? "En replanteo" : "En montaje"} · ${width} × ${bay} m previstos`;
       $("scene-areas").textContent = "";
     }
     renderMobileBuild();
@@ -1516,7 +1513,7 @@
   }
 
   function preview(slot) {
-    if (foreignProject) return;
+    if (!editingReady() || foreignProject) return;
     if (!model.openSlots(state).includes(slot)) return;
     const start = pendingSlot === null;
     cancelWallDrawing();
@@ -1541,17 +1538,23 @@
   }
 
   $("next-stage").addEventListener("click", () => {
+    if (foreignProject) return;
+    if (tutorialClosing) {
+      tutorialClosing = false;
+      render();
+      canvas.focus({ preventScroll: true });
+      $("action-message").textContent = "M01 completo. Modo libre habilitado.";
+      return;
+    }
+    if (editingReady()) return;
     const next = model.advance(state);
+    tutorialClosing = next.stage === model.lastStage;
     update(next);
-    if (next.stage === model.lastStage && compactMedia.matches) {
-      showMobileBuild();
-      buildCategories[0].focus();
-    } else (next.stage === model.lastStage ? $("free-title") : $("step-title")).focus();
-    if (next.stage === model.lastStage) $("action-message").textContent = "M01 completo. Modo libre habilitado.";
   });
   $("previous-stage").addEventListener("click", () => {
+    if (foreignProject || tutorialClosing || state.stage === 0 || editingReady()) return;
     update(model.previous(state));
-    $("step-title").focus();
+    if ($("previous-stage").hidden) $("next-stage").focus({ preventScroll: true });
   });
   $("module-select").addEventListener("change", event => {
     cancelWallDrawing();
@@ -1693,9 +1696,9 @@
       closeMobileSheet();
       return;
     }
-    if (!mobileBuild.hidden) {
+    if (buildCategory) {
       if (pendingSlot !== null) cancelPlacement();
-      closeMobileBuild($("mobile-build"));
+      closeMobileBuild(buildCategories.find(button => button.dataset.buildCategory === buildCategory));
     } else if (pendingSlot !== null) cancelPlacement();
     else if (drawing) cancelWallDrawing(true);
     else scene?.endWalk();
@@ -1727,38 +1730,35 @@
   });
 
   function renderMobileBuild() {
-    const free = state.stage === model.lastStage;
+    const free = editingReady() && !foreignProject;
     const placing = free && pendingSlot !== null;
     const connecting = free && buildCategory === "modules" && joiningFromBuild;
-    $("mobile-build-categories").hidden = !free || placing || connecting;
     $("mobile-modules").dataset.step = placing ? "placement" : connecting ? "join" : "main";
     $("mobile-module-connect").hidden = !compactMedia.matches || $("space-group").hidden;
     $("mobile-module-back").hidden = !connecting || placing;
     for (const button of buildCategories) {
-      const selected = button.dataset.buildCategory === buildCategory;
-      button.setAttribute("aria-pressed", String(selected));
-      $(button.getAttribute("aria-controls")).hidden = !free || !selected;
+      const expanded = free && button.dataset.buildCategory === buildCategory;
+      button.setAttribute("aria-expanded", String(expanded));
+      $(button.getAttribute("aria-controls")).hidden = !expanded;
     }
   }
 
-  function showMobileBuild(category = pendingSlot !== null ? "modules" : "") {
-    if (!compactMedia.matches || foreignProject) return;
+  function showMobileBuild(category) {
+    if (!compactMedia.matches || foreignProject || (!editingReady() && !moduleUndo)) return;
     scene?.endWalk();
     scene?.stopMoving();
     buildCategory = category;
     joiningFromBuild = false;
     status("mobile-draw-status");
-    mobileBuild.hidden = false;
-    canvas.parentElement.classList.add("has-build-tools");
-    $("mobile-build").setAttribute("aria-expanded", "true");
     renderMobileBuild();
   }
 
   function closeMobileBuild(focus) {
-    if (mobileBuild.hidden) return;
-    mobileBuild.hidden = true;
-    canvas.parentElement.classList.remove("has-build-tools");
-    $("mobile-build").setAttribute("aria-expanded", "false");
+    if (!buildCategory) return;
+    buildCategory = "";
+    joiningFromBuild = false;
+    status("mobile-draw-status");
+    renderMobileBuild();
     focus?.focus({ preventScroll: true });
   }
 
@@ -1789,7 +1789,7 @@
     const project = document.querySelector(".sim-projects");
     const foot = document.querySelector(".sim-foot");
     const groups = [
-      ["mobile-project-pane", $("tutorial"), project, foot],
+      ["mobile-project-pane", project, foot],
       ["mobile-modules", $("free-mode")],
       ["mobile-walls", $("draw-wall"), $("draw-mesh"), $("erase-wall")],
       ["mobile-openings", $("draw-door"), $("draw-window"), $("move-opening")],
@@ -1812,8 +1812,8 @@
       closeMobileSheet(canvas);
       closeMobileBuild(canvas);
       mobileView.hidden = !compact;
+      mobileBuild.hidden = !compact;
       document.body.classList.toggle("compact-ui", compact);
-      $("mobile-dock").hidden = !compact;
       if (compact) projectWasOpen = project.open;
       project.open = compact || projectWasOpen;
       for (const { node, anchor, destination } of moves) {
@@ -1829,12 +1829,8 @@
     }
 
     $("mobile-project").addEventListener("click", showMobileProject);
-    $("mobile-build-close").addEventListener("click", () => closeMobileBuild($("mobile-build")));
-    $("mobile-build").addEventListener("click", () => {
-      if (mobileBuild.hidden) showMobileBuild();
-      else closeMobileBuild();
-    });
     for (const button of buildCategories) button.addEventListener("click", () => {
+      if (pendingSlot !== null) cancelPlacement();
       showMobileBuild(buildCategory === button.dataset.buildCategory ? "" : button.dataset.buildCategory);
       if (buildCategory === "objects" && drawing?.mode !== "addObject") $("catalog-object").value = "";
     });
@@ -1864,7 +1860,6 @@
       closeMobileBuild();
     });
     layout();
-    if (compactMedia.matches && state.stage < model.lastStage) showMobileProject();
   }
   function createScene() {
     const T = window.THREE;
@@ -2319,7 +2314,7 @@
       const selected = model.selectedSpace(state);
       if (model.grid) for (const module of selected?.members ?? [origin]) outline(module, surfaces.highlight);
       else outline(cellOf(selected?.first ?? 0), surfaces.highlight, selected?.count);
-      for (const slot of foreignProject ? [] : model.openSlots(state)) {
+      for (const slot of foreignProject || !editingReady() ? [] : model.openSlots(state)) {
         const module = model.placement(slot);
         outline(module, slot === pendingSlot ? surfaces.highlight : surfaces.slot);
         if (slot === pendingSlot || slot === hoverSlot) {
@@ -2595,7 +2590,7 @@
     }
 
     function startWalk() {
-      if (!contextAvailable || state.stage < model.lastStage) return;
+      if (!contextAvailable || !editingReady()) return;
       const { x: left, z: start, right } = selectedBounds();
       const bounds = model.boundsOf(state.modules);
       const towardEnd = start + bay / 2 <= (bounds.z + bounds.far) / 2;
@@ -2798,7 +2793,7 @@
     }
 
     function rayGround(event) {
-      if (!contextAvailable || walker || state.stage < model.lastStage) return null;
+      if (!contextAvailable || walker || !editingReady()) return null;
       const bounds = canvas.getBoundingClientRect();
       if (!bounds.width || !bounds.height) return null;
       if (drawing) {
@@ -2837,7 +2832,7 @@
       for (const target of solid.children) if (target.userData.planOccluder) target.visible = !drawing;
       for (const target of pickTargets) {
         const layer = target.userData.layer;
-        target.visible = !(drawing && target.userData.planOccluder) && (!layer || !(drawing || state.view[layer]));
+        target.visible = !(drawing && target.userData.planOccluder) && (!layer || !(drawing || (editingReady() && state.view[layer])));
       }
       request();
     }
@@ -2906,7 +2901,7 @@
       }
     });
     canvas.addEventListener("pointerup", event => {
-      if (!pointers.delete(event.pointerId) || walker || moved || event.button !== 0 || state.stage < model.lastStage) return;
+      if (!pointers.delete(event.pointerId) || walker || moved || event.button !== 0 || !editingReady()) return;
       if (drawing) {
         planPointFromPointer(event, true);
         return;
@@ -2949,15 +2944,15 @@
       $("view-error").hidden = false;
       $("walk-toggle").disabled = true;
 
-      renderLayers(state.stage === model.lastStage);
+      renderLayers(editingReady());
       for (const button of [...cameraButtons, ...orbitHoldButtons]) button.disabled = true;
     });
     canvas.addEventListener("webglcontextrestored", () => {
       contextAvailable = true;
       $("view-error").hidden = true;
-      $("walk-toggle").disabled = state.stage !== model.lastStage;
+      $("walk-toggle").disabled = !editingReady();
 
-      renderLayers(state.stage === model.lastStage);
+      renderLayers(editingReady());
       for (const button of [...cameraButtons, ...orbitHoldButtons]) button.disabled = false;
       request();
     });
