@@ -362,12 +362,27 @@
     return space?.members ?? data.modules.filter(module => space && module.slot >= space.first && module.slot <= space.last);
   }
 
+  function containsPlanPoint(module, point) {
+    const { x, z, right, far } = bounds(module);
+    return point.x >= x - tolerance && point.x <= right + tolerance &&
+      point.z >= z - tolerance && point.z <= far + tolerance;
+  }
+
+  function planModuleAt(data, point, currentWalls) {
+    if (![point?.x, point?.z].every(Number.isFinite)) return null;
+    const hits = data.modules.filter(module => containsPlanPoint(module, point));
+    const current = data.modules.find(module => module.slot === data.selected);
+    if (hits.includes(current)) return current;
+    const next = hits[0];
+    if (!next) return null;
+    const shared = currentWalls?.filter(wall => wall.owner === current?.slot && wall.sharedSlot === next.slot);
+    return shared && wallAtPoint(shared, point, wall / 2) ? current : next;
+  }
+
   function planPoint(data, point) {
-    if (![point?.x, point?.z].every(Number.isFinite) || !planModules(data).some(module => {
-      const cell = bounds(module);
-      return point.x >= cell.x - tolerance && point.x <= cell.right + tolerance &&
-        point.z >= cell.z - tolerance && point.z <= cell.far + tolerance;
-    })) throw new Error("Marcá un punto dentro del ambiente unido.");
+    if (![point?.x, point?.z].every(Number.isFinite) || !planModules(data).some(module => containsPlanPoint(module, point))) {
+      throw new Error("Marcá un punto dentro del ambiente unido.");
+    }
     return { x: point.x, z: point.z };
   }
 
@@ -1226,7 +1241,7 @@
     bounds, boundsOf, placement, placementLabel, pointCell, frameBounds, advance, previous, openSlots, add, removeModule, select, retype, refinish,
     covered, structural, enclosed, partitionable, frames, spaces, selectedSpace, joinOptions,
     join, separate, totals, layout, wallsFor, wallRange, openEdges, openingsFor, changeOpening, moveObject, setView,
-    partitionsFor, partitionKey, changePartition, setPartitionMaterial, drawingPoint, partitionBetween, planModules, planPoint, drawPartition,
+    partitionsFor, partitionKey, changePartition, setPartitionMaterial, drawingPoint, partitionBetween, planModules, planModuleAt, planPoint, drawPartition,
     openingPlan, openingPreset, openingTarget, openingAtPoint, planSelection, moveOpening, wallAtPoint, deleteWall,
     piecesFor, catalog, addObject, deleteObject, duplicateObject, duplicateOpening, duplicatePartition,
     supports, obstacles, blocked, walkStep, label,
@@ -1266,7 +1281,7 @@
 
   const model = { ...legacy, initial, validate, load, save, legacy, grid, forProject };
   for (const method of ["advance", "previous", "openSlots", "add", "removeModule", "select", "retype", "refinish", "selectedSpace",
-    "joinOptions", "join", "separate", "openingsFor", "changeOpening", "moveObject", "setView", "changePartition", "setPartitionMaterial", "planModules", "planPoint", "drawPartition",
+    "joinOptions", "join", "separate", "openingsFor", "changeOpening", "moveObject", "setView", "changePartition", "setPartitionMaterial", "planModules", "planModuleAt", "planPoint", "drawPartition",
     "openingPlan", "moveOpening", "deleteWall", "piecesFor", "addObject", "deleteObject", "duplicateObject", "duplicateOpening", "duplicatePartition"]) {
     model[method] = (data, ...args) => forProject(data)[method](data, ...args);
   }

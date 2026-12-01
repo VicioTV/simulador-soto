@@ -1168,6 +1168,7 @@
   }
 
   function drawingModules() {
+    if (drawing.mode === "select") return state.modules;
     return ["object", "addObject"].includes(drawing.mode) ? [cellOf(drawing.slot)] : model.planModules(state);
   }
 
@@ -1276,11 +1277,18 @@
     if (drawing.mode !== "select") return markOpeningPoint(point, commit, hitRadius);
     drawing.keyboard = { x: point.x, z: point.z };
     if (commit) {
+      const target = model.planModuleAt(state, point, drawing.walls);
+      const switching = target && target.slot !== drawing.slot;
+      if (switching) {
+        drawing.slot = target.slot;
+        drawing.walls = model.openingPlan(model.select(state, target.slot));
+      }
       const cell = model.bounds(cellOf(drawing.slot));
       const visiblePieces = scenePieces.filter(piece => piece.x + piece.w / 2 >= cell.x && piece.x - piece.w / 2 <= cell.right &&
         piece.z + piece.d / 2 >= cell.z && piece.z - piece.d / 2 <= cell.far);
       drawing.selection = model.planSelection(drawing.walls, visiblePieces, point, hitRadius);
-      status("draw-status", drawing.selection ? "" : "Tocá una pared, una abertura o un objeto.", !drawing.selection);
+      status("draw-status", drawing.selection ? "" : "Tocá una pared, una abertura o un objeto.", !target && !drawing.selection);
+      if (switching) return selectViewedModule(target.slot, true);
       renderPlanContext();
     }
     scene?.refreshMarks();
@@ -1584,12 +1592,12 @@
     scene?.centerSelected();
   });
 
-  function selectViewedModule(slot) {
+  function selectViewedModule(slot, stayInPlan = false) {
     const next = model.select(state, slot);
     if (foreignProject) {
       state = next;
       render();
-    } else update(next, `${model.label(slot)} seleccionado.`);
+    } else update(next, `${model.label(slot)} seleccionado.`, stayInPlan);
   }
   $("module-type").addEventListener("change", event => {
     cancelWallDrawing();
@@ -2363,7 +2371,7 @@
       for (const module of modules) {
         const { x, z, right, far } = model.bounds(module);
         quad(x, right, z, far, .02, .02, surfaces.planFloor, marks);
-        outline(module, surfaces.highlight);
+        outline(module, drawing.mode === "select" && module.slot !== drawing.slot ? surfaces.slot : surfaces.highlight);
         for (let xx = x + 1; xx < right; xx++) gridPoints.push(new T.Vector3(xx, .028, z), new T.Vector3(xx, .028, far));
         for (let zz = z + 1; zz < far; zz++) gridPoints.push(new T.Vector3(x, .028, zz), new T.Vector3(right, .028, zz));
         for (const piece of walkObstacles) {
