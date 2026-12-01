@@ -6,16 +6,16 @@
   <meta name="color-scheme" content="dark">
   <title>Soto</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="css/site.css?v=a75500fd8295">
-  <link rel="stylesheet" href="css/simulator.css?v=a75500fd8295">
-  <script src="assets/vendor/three-0.160.0.min.js?v=a75500fd8295" defer></script>
-  <script src="js/simulator-model.js?v=a75500fd8295" defer></script>
-  <script src="js/simulator-projects.js?v=a75500fd8295" defer></script>
-  <script src="js/reset-epoch.js?v=a75500fd8295" defer></script>
-  <script src="js/cloud-projects.js?v=a75500fd8295" defer></script>
-  <script src="js/walk-input.js?v=a75500fd8295" defer></script>
+  <link rel="stylesheet" href="css/site.css?v=6184b570c8ec">
+  <link rel="stylesheet" href="css/simulator.css?v=6184b570c8ec">
+  <script src="assets/vendor/three-0.160.0.min.js?v=6184b570c8ec" defer></script>
+  <script src="js/simulator-model.js?v=6184b570c8ec" defer></script>
+  <script src="js/simulator-projects.js?v=6184b570c8ec" defer></script>
+  <script src="js/reset-epoch.js?v=6184b570c8ec" defer></script>
+  <script src="js/cloud-projects.js?v=6184b570c8ec" defer></script>
+  <script src="js/walk-input.js?v=6184b570c8ec" defer></script>
   <script>window.SotoCloudApiOrigin="https://simulador-soto.rodriguez26lucas.chatgpt.site";</script>
-  <script src="js/simulator.js?v=a75500fd8295" defer></script>
+  <script src="js/simulator.js?v=6184b570c8ec" defer></script>
 </head>
 <body class="simulator">
   <header class="sim-header">
@@ -137,7 +137,7 @@
         <fieldset id="placement" hidden>
           <legend>Ubicación del nuevo módulo</legend>
           <div id="placement-directions"></div>
-          <div class="sim-actions">
+          <div class="sim-actions" id="placement-actions">
             <button class="sim-button sim-primary" id="confirm-add" type="button">Colocar módulo</button>
             <button class="sim-button" id="cancel-add" type="button">Cancelar</button>
           </div>
@@ -166,6 +166,7 @@
         <p id="scene-label" class="sim-view-label"></p>
         <p id="scene-metrics" class="sim-metrics"></p>
         <p id="scene-areas" class="sim-metrics"></p>
+        <div id="direct-placement" class="sim-plan-selection" role="group" aria-label="Confirmar ubicación" hidden></div>
         <div id="draw-tools" class="sim-draw-tools" hidden>
           <div class="sim-plan-actions" role="group" aria-label="Edición en planta">
             <button class="sim-button sim-primary" id="draw-wall" type="button" aria-pressed="false">Dibujar pared</button>
@@ -192,6 +193,8 @@
               <button class="sim-button" id="selection-duplicate" type="button">Duplicar</button>
               <button class="sim-button" id="selection-material" type="button" hidden>Convertir en alambrado</button>
               <button class="sim-button" id="selection-rotate" type="button" hidden>Girar 90°</button>
+              <button class="sim-button" data-selection-opening="door" type="button" hidden>Puerta</button>
+              <button class="sim-button" data-selection-opening="window" type="button" hidden>Ventana</button>
               <button class="sim-button" id="selection-delete" type="button">Eliminar</button>
               <button class="sim-button" data-resize-opening="width:-.1" type="button" aria-label="Reducir ancho">Ancho −</button>
               <button class="sim-button" data-resize-opening="width:.1" type="button" aria-label="Aumentar ancho">Ancho +</button>

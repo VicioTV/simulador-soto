@@ -203,6 +203,26 @@
 .sim-plan-actions .sim-button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: var(--accent-tint); }
 .sim-plan-selection { margin-top: .35rem; }
 .sim-plan-selection .sim-plan-actions { margin-top: .2rem; }
+.sim-view:not(.is-drawing) .sim-plan-selection {
+  width: fit-content;
+  max-width: 100%;
+  padding: .35rem;
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+  background: #171b19ed;
+}
+.sim-view:not(.is-drawing) #plan-selection .sim-plan-actions,
+#direct-placement .sim-actions {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  margin: 0;
+  pointer-events: auto;
+  scrollbar-width: thin;
+}
+.sim-view:not(.is-drawing) #plan-selection .sim-button,
+#direct-placement .sim-button { flex: none; white-space: nowrap; }
+.sim-view.has-direct-selection #draw-tools > .sim-plan-actions,
+.sim-view.has-direct-placement #draw-tools { display: none; }
 .sim-object-catalog { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-top: .35rem; pointer-events: auto; }
 #draw-status[data-error="true"], #draw-measure[data-error="true"] { color: var(--error); }
 .sim-view.is-drawing #draw-measure:empty { display: block; visibility: hidden; min-height: 1.7rem; }
@@ -472,7 +492,13 @@
 
 .compact-ui .sim-view-label,
 .compact-ui .sim-view #camera-help,
-.compact-ui .sim-view:not(.is-drawing) .sim-viewport-info { display: none; }
+.compact-ui .sim-view:not(.is-drawing, .has-direct-selection, .has-direct-placement) .sim-viewport-info { display: none; }
+.compact-ui .sim-view:not(.is-drawing) .sim-viewport-info {
+  inset-inline: .55rem;
+  top: .55rem;
+}
+.compact-ui .sim-view:not(.is-drawing) .sim-viewport-info > .sim-view-label,
+.compact-ui .sim-view:not(.is-drawing) .sim-viewport-info > .sim-metrics { display: none; }
 .compact-ui .sim-view.is-drawing {
   grid-template-areas: "info" "plan";
   grid-template-rows: auto minmax(0, 1fr);

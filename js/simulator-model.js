@@ -803,8 +803,8 @@
     const hasPerimeter = enclosed(type);
     return wallsFor(module, data.partitions)
       .filter(key => (hasPerimeter || key.startsWith("internal:")) && !removed.has(key) && !data.removedWalls.includes(key))
-      .map(key => ({ ...wallGeometry(data, key, module), flatTop: !covered(type),
-        ...(grid ? { owner: module.slot, finish: module.finish ?? "claro" } : {}) }));
+      .map(key => ({ ...wallGeometry(data, key, module), owner: module.slot, flatTop: !covered(type),
+        ...(grid ? { finish: module.finish ?? "claro" } : {}) }));
   }
 
   function openingPlan(data) {
@@ -1017,25 +1017,29 @@
       }
       if (boundary) piece.edge = grid ? key : Number(key.split(":")[1]);
       if (key.startsWith("internal:")) piece.partition = key.slice("internal:".length);
-      if (grid) Object.assign(piece, { owner: segment.owner, finishFaces });
+      Object.assign(piece, { owner: segment.owner, wallKey: key });
+      if (grid) piece.finishFaces = finishFaces;
       if (mesh) Object.assign(piece, { material: "mesh", axis });
       pieces.push(piece);
     };
     if (clearance) {
       for (const value of values) if (value.kind === "door") {
         add("door-clearance", value.center - value.width / 2, value.center + value.width / 2, 0, value.height, .72);
-        Object.assign(pieces.at(-1), { wallKey: key, openingId: value.id });
+        Object.assign(pieces.at(-1), { axis, openingId: value.id });
       }
       return pieces;
     }
     let previous = start;
-    for (const { kind, center, width, height, sill } of values) {
+    for (const { id, kind, center, width, height, sill } of values) {
       const left = center - width / 2;
       const right = center + width / 2;
       add("wall", previous, left, 0, topOfWall);
       add("wall", left, right, 0, sill);
       add("lintel", left, right, sill + height, topOfWall);
-      if (kind === "window") add("window", left, right, sill, sill + height, .035);
+      if (kind === "window") {
+        add("window", left, right, sill, sill + height, .035);
+        pieces.at(-1).openingId = id;
+      }
       previous = right;
     }
     add("wall", previous, end, 0, topOfWall);
@@ -1064,6 +1068,19 @@
 
   function piecesFor(data) {
     return layout(data.modules, data.openings, data.poses, data.partitions, data);
+  }
+
+  function doorSpans(data) {
+    const removed = openEdges(data.modules);
+    return data.modules.flatMap(module => moduleWalls(data, module, removed, true));
+  }
+
+  function pickPiece(piece) {
+    if (piece.id) return { slot: piece.slot, selection: { kind: "object", id: piece.id } };
+    const { owner: slot, wallKey: key } = piece;
+    const selection = piece.openingId ? { kind: "opening", key, id: piece.openingId } :
+      piece.partition ? { kind: "partition", id: piece.partition } : { kind: "wall", key };
+    return { slot, selection };
   }
 
   function validPose(pose) {
@@ -1243,7 +1260,7 @@
     join, separate, totals, layout, wallsFor, wallRange, openEdges, openingsFor, changeOpening, moveObject, setView,
     partitionsFor, partitionKey, changePartition, setPartitionMaterial, drawingPoint, partitionBetween, planModules, planModuleAt, planPoint, drawPartition,
     openingPlan, openingPreset, openingTarget, openingAtPoint, planSelection, moveOpening, wallAtPoint, deleteWall,
-    piecesFor, catalog, addObject, deleteObject, duplicateObject, duplicateOpening, duplicatePartition,
+    piecesFor, doorSpans, pickPiece, catalog, addObject, deleteObject, duplicateObject, duplicateOpening, duplicatePartition,
     supports, obstacles, blocked, walkStep, label,
   };
   }
@@ -1282,7 +1299,7 @@
   const model = { ...legacy, initial, validate, load, save, legacy, grid, forProject };
   for (const method of ["advance", "previous", "openSlots", "add", "removeModule", "select", "retype", "refinish", "selectedSpace",
     "joinOptions", "join", "separate", "openingsFor", "changeOpening", "moveObject", "setView", "changePartition", "setPartitionMaterial", "planModules", "planModuleAt", "planPoint", "drawPartition",
-    "openingPlan", "moveOpening", "deleteWall", "piecesFor", "addObject", "deleteObject", "duplicateObject", "duplicateOpening", "duplicatePartition"]) {
+    "openingPlan", "moveOpening", "deleteWall", "piecesFor", "doorSpans", "addObject", "deleteObject", "duplicateObject", "duplicateOpening", "duplicatePartition"]) {
     model[method] = (data, ...args) => forProject(data)[method](data, ...args);
   }
   if (typeof module !== "undefined" && module.exports) module.exports = model;

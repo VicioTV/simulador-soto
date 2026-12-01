@@ -77,6 +77,7 @@
   const planButtons = { wall: "draw-wall", mesh: "draw-mesh", door: "draw-door", window: "draw-window", move: "move-opening", select: "select-plan",
     erase: "erase-wall", addObject: "add-object" };
   const resizeButtons = [...document.querySelectorAll("[data-resize-opening]")];
+  const contextualOpenings = [...document.querySelectorAll("[data-selection-opening]")];
 
   function getStorage() {
     try { return window.localStorage; } catch { return undefined; }
@@ -150,11 +151,13 @@
     }
   } catch { /* Keep the restored draft if the storage becomes unavailable. */ }
   let pendingSlot = null;
+  let directPlacement = false;
   let hoverSlot = null;
   let scene;
   let joining = [];
   let scenePieces = [];
   let drawing = null;
+  let directSelection = null;
   let moduleUndo = null;
   let tutorialClosing = false;
   const editingReady = () => state.stage === model.lastStage && !tutorialClosing;
@@ -270,6 +273,7 @@
     cancelWallDrawing();
     closeMobileBuild();
     pendingSlot = null;
+    directPlacement = false;
     hoverSlot = null;
     scene?.endWalk();
     state = draft;
@@ -1016,33 +1020,37 @@
 
   const partitionMode = mode => mode === "wall" || mode === "mesh";
   const partitionName = id => `${state.partitions.find(item => item.id === id)?.material === "mesh" ? "Alambrado" : "Tabique"} ${id.slice(2)}`;
+  const activeSelection = () => drawing ? drawing.selection : directSelection;
+  const selectionWalls = () => drawing?.walls ?? model.openingPlan(state);
 
   function wallName(key) {
     if (key.startsWith("internal:")) return partitionName(key.slice(9));
     if (model.grid) {
-      const face = drawing.walls.find(wall => wall.key === key)?.face;
+      const face = selectionWalls().find(wall => wall.key === key)?.face;
       return { north: "Pared norte", south: "Pared sur", east: "Pared este", west: "Pared oeste" }[face] ?? "Pared";
     }
     if (key.startsWith("left:")) return "Pared lateral izquierda";
     if (key.startsWith("right:")) return "Pared lateral derecha";
-    const segment = drawing.walls.find(wall => wall.key === key);
+    const segment = selectionWalls().find(wall => wall.key === key);
     return segment?.fixed > Number(key.slice(4)) * bay ? "Pared del frente" : "Pared del fondo";
   }
 
   function selectionDetails(selection) {
     if (selection?.kind === "opening") {
-      return drawing.walls.find(wall => wall.key === selection.key)?.openings.find(item => item.id === selection.id);
+      return selectionWalls().find(wall => wall.key === selection.key)?.openings.find(item => item.id === selection.id);
     }
-    if (selection?.kind === "wall") return drawing.walls.find(wall => wall.key === selection.key);
+    if (selection?.kind === "wall") return selectionWalls().find(wall => wall.key === selection.key);
     if (selection?.kind === "partition") return state.partitions.find(item => item.id === selection.id);
     return scenePieces.find(item => item.id && item.id === selection?.id);
   }
 
   function renderPlanContext() {
-    const selection = drawing?.selection;
+    const selection = activeSelection();
     const detail = selectionDetails(selection);
-    $("plan-selection").hidden = !detail || drawing.mode !== "select";
-    if (!detail || drawing.mode !== "select") return;
+    const visible = Boolean(detail && !foreignProject && (!drawing || drawing.mode === "select"));
+    $("plan-selection").hidden = !visible;
+    canvas.parentElement.classList.toggle("has-direct-selection", visible && !drawing);
+    if (!visible) return;
     const opening = selection.kind === "opening";
     const object = selection.kind === "object";
     const wall = selection.kind === "wall";
@@ -1054,6 +1062,7 @@
     $("selection-material").hidden = selection.kind !== "partition";
     $("selection-material").textContent = detail.material === "mesh" ? "Convertir en pared" : "Convertir en alambrado";
     $("selection-rotate").hidden = !object;
+    for (const button of contextualOpenings) button.hidden = !(wall || selection.kind === "partition");
     for (const button of resizeButtons) button.hidden = !opening;
   }
 
@@ -1081,6 +1090,7 @@
   }
 
   function cancelWallDrawing(focus = false) {
+    clearDirectSelection();
     if (!drawing) return;
     const mode = drawing.mode;
     drawing = null;
@@ -1089,6 +1099,14 @@
     status("draw-status", focus ? (partitionMode(mode) ? "Dibujo cancelado." : "Edición en planta terminada.") : "");
     drawingUi(false);
     if (focus) planButtonFor(mode).focus({ preventScroll: true });
+  }
+
+  function clearDirectSelection() {
+    if (!directSelection) return;
+    directSelection = null;
+    status("draw-status");
+    renderPlanContext();
+    scene?.refreshMarks();
   }
 
   function planButtonFor(mode) {
@@ -1228,7 +1246,8 @@
       return;
     }
     const opening = source?.opening ?? model.openingPreset(mode);
-    const target = model.openingTarget(walls, point, opening.width, hitRadius);
+    const available = drawing.targetWall ? walls.filter(wall => wall.key === drawing.targetWall) : walls;
+    const target = model.openingTarget(available, point, opening.width, hitRadius);
     if (!target) {
       drawing.draft = null;
       if (commit) status("draw-status", "Marcá sobre una pared del módulo.", true);
@@ -1295,6 +1314,11 @@
   }
 
   function finishSelectionChange(next, message) {
+    if (!drawing) {
+      update(next, "", true);
+      status("draw-status", message);
+      return;
+    }
     Object.assign(drawing, { mode: "select", source: null, marker: null, eraseTarget: null, draft: null, anchor: null, partitionId: null, copy: null,
       walls: model.openingPlan(next) });
     update(next, "", true);
@@ -1386,9 +1410,14 @@
   }
 
   $("selection-move").addEventListener("click", () => {
-    const selection = drawing?.selection;
+    const selection = activeSelection();
     const detail = selectionDetails(selection);
     if (!detail || selection.kind === "wall") return;
+    if (!drawing) {
+      startPlan("select");
+      if (!drawing) return;
+      drawing.selection = selection;
+    }
     if (selection.kind === "partition") Object.assign(drawing, { mode: "wall", partitionId: selection.id });
     else if (selection.kind === "object") drawing.mode = "object";
     else Object.assign(drawing, { mode: "move", source: { wall: drawing.walls.find(wall => wall.key === selection.key), opening: detail } });
@@ -1398,9 +1427,14 @@
     canvas.focus({ preventScroll: true });
   });
   $("selection-duplicate").addEventListener("click", () => {
-    const selection = drawing?.selection;
+    const selection = activeSelection();
     const detail = selectionDetails(selection);
     if (!detail || selection.kind === "wall") return;
+    if (!drawing) {
+      startPlan("select");
+      if (!drawing) return;
+      drawing.selection = selection;
+    }
     drawing.copy = selection;
     if (selection.kind === "partition") drawing.mode = "wall";
     else if (selection.kind === "object") drawing.mode = "addObject";
@@ -1411,7 +1445,7 @@
     canvas.focus({ preventScroll: true });
   });
   $("selection-material").addEventListener("click", () => {
-    const selection = drawing?.selection;
+    const selection = activeSelection();
     const detail = selectionDetails(selection);
     if (!detail || selection.kind !== "partition") return;
     const mesh = detail.material !== "mesh";
@@ -1421,27 +1455,29 @@
     } catch (error) { status("draw-status", error.message, true); }
   });
   $("selection-delete").addEventListener("click", () => {
-    const selection = drawing?.selection;
+    const selection = activeSelection();
     if (!selection) return;
     try {
       const next = selection.kind === "opening" ? model.changeOpening(state, selection.key, selection.id, null).data :
         selection.kind === "object" ? model.deleteObject(state, selection.id) :
           model.deleteWall(state, selection.kind === "partition" ? model.partitionKey(selection.id) : selection.key);
-      drawing.selection = null;
+      if (drawing) drawing.selection = null;
+      else directSelection = null;
       finishSelectionChange(next, selection.kind === "opening" ? "Abertura eliminada." :
         selection.kind === "object" ? "Objeto eliminado." : "Pared y aberturas eliminadas.");
     } catch (error) { status("draw-status", error.message, true); }
   });
   $("selection-rotate").addEventListener("click", () => {
-    const object = selectionDetails(drawing?.selection);
-    if (!object || drawing.selection.kind !== "object") return;
+    const selection = activeSelection();
+    const object = selectionDetails(selection);
+    if (!object || selection.kind !== "object") return;
     try {
       const next = model.moveObject(state, object.id, { x: object.x, z: object.z, turns: ((object.turns ?? 0) + 1) % 4 });
       finishSelectionChange(next, "Objeto girado 90°.");
     } catch (error) { status("draw-status", error.message, true); }
   });
   for (const button of resizeButtons) button.addEventListener("click", () => {
-    const selection = drawing?.selection;
+    const selection = activeSelection();
     const opening = selectionDetails(selection);
     if (!opening || selection.kind !== "opening") return;
     const [field, delta] = button.dataset.resizeOpening.split(":");
@@ -1451,9 +1487,24 @@
     } catch (error) { status("draw-status", error.message, true); }
   });
 
+  for (const button of contextualOpenings) button.addEventListener("click", () => {
+    const selection = activeSelection();
+    const key = selection?.kind === "partition" ? model.partitionKey(selection.id) : selection?.key;
+    if (!key) return;
+    startPlan(button.dataset.selectionOpening);
+    if (drawing) drawing.targetWall = key;
+  });
+
   function render() {
     const free = editingReady();
     const readOnly = Boolean(foreignProject);
+    const floatingPlacement = directPlacement && pendingSlot !== null;
+    $("direct-placement").hidden = !floatingPlacement;
+    canvas.parentElement.classList.toggle("has-direct-placement", floatingPlacement);
+    const placementActions = $("placement-actions");
+    const placementHost = $(floatingPlacement ? "direct-placement" : "placement");
+    if (placementActions.parentElement !== placementHost) placementHost.append(placementActions);
+    $("confirm-add").textContent = floatingPlacement ? "Añadir módulo" : "Colocar módulo";
     const pieces = model.piecesFor(state);
     scenePieces = pieces;
     $("tutorial").hidden = free;
@@ -1506,8 +1557,8 @@
       $("add-module").disabled = readOnly || !slots.length || pendingSlot !== null;
       $("add-module").textContent = state.modules.length === model.maxModules ? "Límite de 30 módulos" :
         slots.length ? "Añadir módulo" : "Sin lados libres";
-      $("placement").hidden = pendingSlot === null;
-      if (pendingSlot !== null) renderDirections(slots);
+      $("placement").hidden = pendingSlot === null || floatingPlacement;
+      if (pendingSlot !== null && !floatingPlacement) renderDirections(slots);
 
     } else {
       $("step-title").textContent = `Tutorial: ${model.stageTitles[state.stage]}`;
@@ -1538,7 +1589,7 @@
     }));
   }
 
-  function preview(slot) {
+  function preview(slot, direct = false) {
     if (!editingReady() || foreignProject) return;
     if (!model.openSlots(state).includes(slot)) return;
     const start = pendingSlot === null;
@@ -1546,20 +1597,25 @@
 
     scene?.endWalk();
     pendingSlot = slot;
+    directPlacement = direct;
     hoverSlot = null;
-    scene?.fit(true);
+    if (direct) closeMobileBuild();
+    else scene?.fit(true);
     render();
-    if (compactMedia.matches) showMobileBuild("modules");
-    if (start) $("placement-directions").querySelector(":checked")?.focus();
+    if (!direct && compactMedia.matches) showMobileBuild("modules");
+    if (start && !direct) $("placement-directions").querySelector(":checked")?.focus();
     $("action-message").textContent = `Ubicación elegida · ${model.placementLabel(state, slot)}. Confirmá para colocar el módulo.`;
   }
 
   function cancelPlacement() {
     if (pendingSlot === null) return;
+    const wasDirect = directPlacement;
     pendingSlot = null;
+    directPlacement = false;
     hoverSlot = null;
     render();
-    if (compactMedia.matches) closeMobileBuild(buildCategories.find(button => button.dataset.buildCategory === "modules"));
+    if (wasDirect) canvas.focus({ preventScroll: true });
+    else if (compactMedia.matches) closeMobileBuild(buildCategories.find(button => button.dataset.buildCategory === "modules"));
     else $("add-module").focus();
     $("action-message").textContent = "Ubicación cancelada.";
   }
@@ -1644,6 +1700,7 @@
   function startModulePlacement() {
     if (!editingReady() || foreignProject) return;
     if (pendingSlot !== null) {
+      if (directPlacement) preview(pendingSlot);
       $("placement-directions").querySelector(":checked")?.focus();
       return;
     }
@@ -1660,6 +1717,7 @@
       return;
     }
     pendingSlot = null;
+    directPlacement = false;
     hoverSlot = null;
     scene?.endWalk();
     update(next, `${model.label(next.selected)} colocado.`);
@@ -1733,6 +1791,7 @@
       closeMobileBuild(buildCategories.find(button => button.dataset.buildCategory === buildCategory) ?? $("mobile-edit-module"));
     } else if (pendingSlot !== null) cancelPlacement();
     else if (drawing) cancelWallDrawing(true);
+    else if (directSelection) clearDirectSelection();
     else scene?.endWalk();
   });
   $("walk-toggle").addEventListener("click", () => {
@@ -1747,6 +1806,7 @@
   });
 
   function changeView(view) {
+    clearDirectSelection();
     state = model.setView(state, view);
     if (moduleUndo) moduleUndo = { ...moduleUndo, view: state.view };
     renderLayers(true);
@@ -1912,6 +1972,7 @@
     world.fog = new T.Fog(0x171b19, 45, 185);
     const camera = new T.PerspectiveCamera(43, 1, 0.08, 600);
     const ray = new T.Raycaster();
+    ray.params.Line.threshold = .035;
     const floor = new T.Plane(new T.Vector3(0, 1, 0), 0);
     const up = new T.Vector3(0, 1, 0);
     const nextPoint = new T.Vector3();
@@ -2300,13 +2361,30 @@
       }
     }
 
-    function trackPicking(targets, slot, layer) {
+    function trackPicking(targets, { slot, selection } = {}, layer) {
       for (const target of targets) {
         target.userData.slot = slot;
         target.userData.layer = layer;
-
+        target.userData.selection = selection;
         pickTargets.push(target);
       }
+    }
+
+    function addDoorFrame(piece) {
+      const start = solid.children.length;
+      const { x, z, w, d, h, axis } = piece;
+      const transverse = axis === "x";
+      const span = transverse ? w : d;
+      const trim = .035;
+      const depth = .16;
+      for (const end of [-1, 1]) {
+        const offset = end * (span + trim) / 2;
+        box(x + (transverse ? offset : 0), h / 2, z + (transverse ? 0 : offset),
+          transverse ? trim : depth, h, transverse ? depth : trim, surfaces.fencePost);
+      }
+      box(x, h + trim / 2, z, transverse ? span + trim * 2 : depth, trim,
+        transverse ? depth : span + trim * 2, surfaces.fencePost);
+      trackPicking(solid.children.slice(start), model.pickPiece(piece), "wallsHidden");
     }
 
     function addBay(module) {
@@ -2338,12 +2416,12 @@
       if (state.stage < model.lastStage) return;
       const framing = solid.children.slice(firstPickable);
       for (const part of framing) part.userData.planOccluder = true;
-      trackPicking(framing, slot);
+      trackPicking(framing, { slot });
       const firstRoof = solid.children.length;
       if (["chapa", "solar", "granja", "gallinero"].includes(type) || model.enclosed(type)) addRoof(x, z, leftReach, rightReach, surfaces.roof, true);
       if (["transparente", "hidroponia", "acuaponia"].includes(type)) addRoof(x, z, leftReach, rightReach, surfaces.glass, false);
       if (type === "solar") addSolar(x, z);
-      trackPicking(solid.children.slice(firstRoof), slot, "roofHidden");
+      trackPicking(solid.children.slice(firstRoof), { slot }, "roofHidden");
     }
 
     function drawMarks() {
@@ -2351,6 +2429,23 @@
       if (drawing) {
         drawWallPlan();
         return;
+      }
+      if (directSelection) {
+        const bounds = new T.Box3();
+        for (const target of pickTargets) {
+          const selection = target.userData.selection;
+          if (selection && selection.kind === directSelection.kind && selection.key === directSelection.key &&
+              selection.id === directSelection.id && visibleForPicking(target)) {
+            target.updateWorldMatrix(true, false);
+            bounds.expandByObject(target);
+          }
+        }
+        if (!bounds.isEmpty()) {
+          const highlight = new T.Box3Helper(bounds.expandByScalar(.018), surfaces.highlight.color);
+          highlight.material.dispose();
+          highlight.material = surfaces.highlight;
+          marks.add(highlight);
+        }
       }
       const selected = model.selectedSpace(state);
       if (model.grid) for (const module of selected?.members ?? [origin]) outline(module, surfaces.highlight);
@@ -2840,10 +2935,10 @@
       });
     }
 
-    function rayGround(event) {
-      if (!contextAvailable || walker || !editingReady()) return null;
+    function prepareRay(event) {
+      if (!contextAvailable || walker || !editingReady()) return false;
       const bounds = canvas.getBoundingClientRect();
-      if (!bounds.width || !bounds.height) return null;
+      if (!bounds.width || !bounds.height) return false;
       if (drawing) {
         // The contextual toolbar can resize the canvas before ResizeObserver runs.
         positionPlanCamera(bounds.width / bounds.height, bounds.height);
@@ -2853,27 +2948,34 @@
         draw();
       }
       ray.setFromCamera(new T.Vector2((event.clientX - bounds.left) / bounds.width * 2 - 1, 1 - (event.clientY - bounds.top) / bounds.height * 2), camera);
-      return ray.ray.intersectPlane(floor, nextPoint);
+      return true;
+    }
+
+    function rayGround(event) {
+      return prepareRay(event) ? ray.ray.intersectPlane(floor, nextPoint) : null;
+    }
+
+    function visibleForPicking(target) {
+      for (let part = target; part; part = part.parent) if (!part.visible) return false;
+      return true;
     }
 
     function pick(event) {
-      const point = rayGround(event);
+      if (!prepareRay(event)) return {};
+      const point = ray.ray.intersectPlane(floor, nextPoint);
+      const hit = ray.intersectObjects(pickTargets.filter(visibleForPicking), false)[0];
+      if (hit && (!point || hit.distance < ray.ray.origin.distanceTo(point))) {
+        const { slot, selection } = hit.object.userData;
+        const module = slot ?? model.planModuleAt(state, hit.point)?.slot;
+        return { module, selection };
+      }
       if (!point) return {};
-      if (model.grid) {
-        const cell = model.pointCell(point.x, point.z);
-        const hit = ray.intersectObjects(pickTargets.filter(target => target.visible), false)[0];
-        if (hit && hit.distance < ray.ray.origin.distanceTo(point)) return { module: hit.object.userData.slot };
-        if (!foreignProject && model.openSlots(state).includes(cell)) return { slot: cell };
-        const module = state.modules.find(module => model.pointCell(module.col * width, module.row * bay) === cell);
-        return module ? { module: module.slot } : {};
-      }
-      const groundSlot = point.x >= 0 && point.x <= width ? Math.floor(point.z / bay) : null;
-      const hit = ray.intersectObjects(pickTargets.filter(target => target.visible), false)[0];
-      if (hit && hit.distance < ray.ray.origin.distanceTo(point)) {
-        return { module: hit.object.userData.slot };
-      }
+      const module = model.planModuleAt(state, point);
+      if (module) return { module: module.slot };
+      const groundSlot = model.grid ? model.pointCell(point.x, point.z) :
+        point.x >= 0 && point.x <= width ? Math.floor(point.z / bay) : null;
       if (!foreignProject && model.openSlots(state).includes(groundSlot)) return { slot: groundSlot };
-      return state.modules.some(module => module.slot === groundSlot) ? { module: groundSlot } : {};
+      return {};
     }
 
     function layers() {
@@ -2954,10 +3056,19 @@
         planPointFromPointer(event, true);
         return;
       }
-      const { slot, module } = pick(event);
-      if (slot !== undefined) preview(slot);
-      else if (module !== undefined && pendingSlot === null) {
-        selectViewedModule(module);
+      const { slot, module, selection } = pick(event);
+      if (slot !== undefined) {
+        preview(slot, true);
+        return;
+      }
+      if (directPlacement) cancelPlacement();
+      if (pendingSlot === null && module !== undefined && selection && !foreignProject) {
+        status("draw-status");
+        directSelection = selection;
+        selectViewedModule(module, true);
+      } else {
+        clearDirectSelection();
+        if (module !== undefined && pendingSlot === null) selectViewedModule(module);
       }
     });
     for (const name of ["pointercancel", "lostpointercapture"]) {
@@ -3016,6 +3127,7 @@
         const nearbyFrames = frameSlots.map(model.frameBounds);
         addSupports(supports);
         for (const frame of frameSlots) addFrame(frame, nearbyFrames);
+        trackPicking(solid.children);
         for (const module of bays) addBay(module);
         for (const piece of pieces) {
           if (piece.id) {
@@ -3025,13 +3137,14 @@
             group.rotation.y = turns * Math.PI / 2;
             solid.add(group);
             objectParts({ ...piece, x: 0, z: 0, w: turns % 2 ? d : w, d: turns % 2 ? w : d }, group);
-            trackPicking(group.children, piece.slot);
+            trackPicking(group.children, model.pickPiece(piece));
           } else {
             const start = solid.children.length;
             objectParts(piece);
-            trackPicking(solid.children.slice(start), piece.owner ?? Math.floor(piece.z / bay), "wallsHidden");
+            trackPicking(solid.children.slice(start), model.pickPiece(piece), "wallsHidden");
           }
         }
+        for (const door of model.doorSpans(state)) addDoorFrame(door);
         walkObstacles = model.obstacles([...supports, ...pieces]);
         if (walker && model.blocked(walker.x, walker.z, walkObstacles)) startWalk();
         drawMarks();
