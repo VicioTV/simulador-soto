@@ -1050,6 +1050,14 @@
     const visible = Boolean(detail && !foreignProject && (!drawing || drawing.mode === "select"));
     $("plan-selection").hidden = !visible;
     canvas.parentElement.classList.toggle("has-direct-selection", visible && !drawing);
+    const remove = $("selection-delete");
+    const finish = $("finish-plan");
+    if (visible && drawing && ["wall", "partition"].includes(selection.kind)) {
+      if (finish.previousElementSibling !== remove) finish.before(remove);
+    } else {
+      const actions = $("plan-selection").querySelector(".sim-plan-actions");
+      if (remove.parentElement !== actions) actions.append(remove);
+    }
     if (!visible) return;
     const opening = selection.kind === "opening";
     const object = selection.kind === "object";
@@ -1113,13 +1121,15 @@
     return buildCategories.find(button => button.dataset.buildCategory === category);
   }
 
-  function markWallPoint(worldPoint, commit) {
+  function markWallPoint(worldPoint, commit, hitRadius) {
     if (!drawing || !worldPoint) return;
     const id = drawing.partitionId ?? drawing.copy?.id;
     const original = id ? state.partitions.find(partition => partition.id === id) : null;
     const slot = original?.slot ?? drawing.slot;
     let point;
     try {
+      const start = drawing.chainStart;
+      if (start && Math.hypot(worldPoint.x - start.x, worldPoint.z - start.z) <= hitRadius) worldPoint = start;
       point = model.planPoint(state, worldPoint, drawingModules());
       if (original) model.drawingPoint(slot, point, state);
     } catch (error) {
@@ -1161,12 +1171,23 @@
           finishSelectionChange(next.data, duplicated.material === "mesh" ? "Alambrado duplicado." : "Tabique duplicado.");
         } else if (drawing.partitionId) finishSelectionChange(next.data, `${partitionName(next.id)} movido.`);
         else {
-          drawing.anchor = null;
+          const axis = segments[0].axis;
+          const forward = point[axis] > drawing.anchor[axis];
+          const endpoint = (segment, end) => {
+            const cell = model.bounds(cellOf(segment.slot));
+            return {
+              x: cell.x + segment.x + (end && axis === "x" ? segment.length : 0),
+              z: cell.z + segment.z + (end && axis === "z" ? segment.length : 0),
+            };
+          };
+          drawing.chainStart ??= endpoint(forward ? segments[0] : segments.at(-1), !forward);
+          drawing.anchor = endpoint(forward ? segments.at(-1) : segments[0], forward);
+          drawing.keyboard = drawing.anchor;
           drawing.cursor = null;
           drawing.draft = null;
           status("draw-measure");
-          const label = segments.length > 1 ? (mode === "mesh" ? "Alambrado creado" : "Tabique creado") : `${partitionName(next.id)} creado`;
-          status("draw-status", "Marcá el inicio del próximo tramo.");
+          const label = mode === "mesh" ? "Alambrado creado" : "Tabique creado";
+          status("draw-status", "Marcá el próximo punto o tocá Terminar.");
           update(next.data, `${label} · ${number(length, 2)} m`, true);
         }
         return;
@@ -1289,7 +1310,7 @@
 
   function markPlanPoint(point, commit, hitRadius = .26) {
     if (!drawing || !point) return;
-    if (partitionMode(drawing.mode)) return markWallPoint(point, commit);
+    if (partitionMode(drawing.mode)) return markWallPoint(point, commit, hitRadius);
     if (drawing.mode === "object") return markObjectPoint(point, commit);
     if (drawing.mode === "erase") return markErasePoint(point, commit, hitRadius);
     if (drawing.mode === "addObject") return markAddObjectPoint(point, commit);
@@ -2560,6 +2581,8 @@
         }
         return;
       }
+      const start = drawing.chainStart;
+      if (start) mark(start.x, start.z, surfaces.planPoint, .08);
       const draft = drawing.draft;
       if (!draft) {
         if (drawing.anchor) mark(drawing.anchor.x, drawing.anchor.z, surfaces.planPoint, .12);
