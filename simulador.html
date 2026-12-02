@@ -6,16 +6,16 @@
   <meta name="color-scheme" content="dark">
   <title>Soto</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="css/site.css?v=094e3c06dba8">
-  <link rel="stylesheet" href="css/simulator.css?v=094e3c06dba8">
-  <script src="assets/vendor/three-0.160.0.min.js?v=094e3c06dba8" defer></script>
-  <script src="js/simulator-model.js?v=094e3c06dba8" defer></script>
-  <script src="js/simulator-projects.js?v=094e3c06dba8" defer></script>
-  <script src="js/reset-epoch.js?v=094e3c06dba8" defer></script>
-  <script src="js/cloud-projects.js?v=094e3c06dba8" defer></script>
-  <script src="js/walk-input.js?v=094e3c06dba8" defer></script>
+  <link rel="stylesheet" href="css/site.css?v=f0e74b023c51">
+  <link rel="stylesheet" href="css/simulator.css?v=f0e74b023c51">
+  <script src="assets/vendor/three-0.160.0.min.js?v=f0e74b023c51" defer></script>
+  <script src="js/simulator-model.js?v=f0e74b023c51" defer></script>
+  <script src="js/simulator-projects.js?v=f0e74b023c51" defer></script>
+  <script src="js/reset-epoch.js?v=f0e74b023c51" defer></script>
+  <script src="js/cloud-projects.js?v=f0e74b023c51" defer></script>
+  <script src="js/walk-input.js?v=f0e74b023c51" defer></script>
   <script>window.SotoCloudApiOrigin="https://simulador-soto.rodriguez26lucas.chatgpt.site";</script>
-  <script src="js/simulator.js?v=094e3c06dba8" defer></script>
+  <script src="js/simulator.js?v=f0e74b023c51" defer></script>
 </head>
 <body class="simulator">
   <header class="sim-header">
@@ -180,6 +180,8 @@
             <button class="sim-button" id="select-plan" type="button" aria-pressed="false">Editar</button>
             <button class="sim-button" id="erase-wall" type="button" aria-pressed="false">Borrar pared</button>
             <button class="sim-button" id="add-object" type="button" aria-pressed="false">Añadir objeto</button>
+            <button class="sim-button" id="close-wall-drawing" type="button" hidden>Cerrar trazado</button>
+            <button class="sim-button" id="undo-wall-drawing" type="button" hidden>Deshacer</button>
             <button class="sim-button sim-primary" id="finish-plan" type="button" hidden>Terminar</button>
             <button class="sim-button" id="mobile-edit-module" type="button" aria-controls="mobile-modules" aria-expanded="false" hidden>Módulo</button>
           </div>

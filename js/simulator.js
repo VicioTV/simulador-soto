@@ -1045,6 +1045,9 @@
   }
 
   function renderPlanContext() {
+    const canUndo = Boolean(drawing?.chainHistory?.length);
+    $("undo-wall-drawing").hidden = !canUndo;
+    $("close-wall-drawing").hidden = !canUndo || drawing.chainHistory.length < 3 || wallPointsMatch(drawing.anchor, drawing.chainStart);
     const selection = activeSelection();
     const detail = selectionDetails(selection);
     const visible = Boolean(detail && !foreignProject && (!drawing || drawing.mode === "select"));
@@ -1085,7 +1088,7 @@
     canvas.parentElement.classList.toggle("is-drawing", active);
     $("camera-help").textContent = partitionMode(mode) ? "Vista en planta · el trazo se alinea a lo ancho o a lo largo" :
       mode ? "Puertas en naranja · ventanas en celeste · Esc termina" : "Arrastrá para girar · rueda o pellizco para acercar";
-    canvas.setAttribute("aria-label", partitionMode(mode) ? "Plano de dibujo con norte arriba. Marcá el inicio y el final. También podés usar las flechas y Enter." :
+    canvas.setAttribute("aria-label", partitionMode(mode) ? "Plano de dibujo con norte arriba. Marcá los puntos del trazado. También podés usar las flechas y Enter." :
       mode ? "Plano del módulo. Marcá una pared o abertura. También podés usar las flechas y Enter." :
         "Modelo tridimensional. Usá las flechas para girar y más o menos para acercar o alejar.");
     renderLayers(editingReady());
@@ -1121,7 +1124,31 @@
     return buildCategories.find(button => button.dataset.buildCategory === category);
   }
 
-  function markWallPoint(worldPoint, commit, hitRadius) {
+  function wallPointsMatch(a, b) {
+    return Math.hypot(a.x - b.x, a.z - b.z) < .001;
+  }
+
+  function undoWallSegment() {
+    const previous = drawing?.chainHistory?.pop();
+    if (!previous) return;
+    drawing.anchor = previous.anchor;
+    drawing.chainStart = previous.chainStart;
+    drawing.keyboard = previous.anchor;
+    drawing.cursor = null;
+    drawing.draft = null;
+    status("draw-measure");
+    status("draw-status", "Tramo deshecho. Marcá el próximo punto.");
+    update({ ...state, partitions: previous.partitions }, "", true);
+    canvas.focus({ preventScroll: true });
+  }
+
+  function closeWallDrawing() {
+    if (!drawing?.chainHistory || drawing.chainHistory.length < 3 || wallPointsMatch(drawing.anchor, drawing.chainStart)) return;
+    markWallPoint(drawing.chainStart, true, 0, true);
+    canvas.focus({ preventScroll: true });
+  }
+
+  function markWallPoint(worldPoint, commit, hitRadius, requireClosure = false) {
     if (!drawing || !worldPoint) return;
     const id = drawing.partitionId ?? drawing.copy?.id;
     const original = id ? state.partitions.find(partition => partition.id === id) : null;
@@ -1129,7 +1156,11 @@
     let point;
     try {
       const start = drawing.chainStart;
-      if (start && Math.hypot(worldPoint.x - start.x, worldPoint.z - start.z) <= hitRadius) worldPoint = start;
+      if (start) {
+        const axis = Math.abs(worldPoint.x - drawing.anchor.x) >= Math.abs(worldPoint.z - drawing.anchor.z) ? "x" : "z";
+        if (Math.hypot(worldPoint.x - start.x, worldPoint.z - start.z) <= hitRadius) worldPoint = start;
+        else if (Math.abs(worldPoint[axis] - start[axis]) <= hitRadius) worldPoint = { ...worldPoint, [axis]: start[axis] };
+      }
       point = model.planPoint(state, worldPoint, drawingModules());
       if (original) model.drawingPoint(slot, point, state);
     } catch (error) {
@@ -1180,8 +1211,14 @@
               z: cell.z + segment.z + (end && axis === "z" ? segment.length : 0),
             };
           };
-          drawing.chainStart ??= endpoint(forward ? segments[0] : segments.at(-1), !forward);
-          drawing.anchor = endpoint(forward ? segments.at(-1) : segments[0], forward);
+          const from = endpoint(forward ? segments[0] : segments.at(-1), !forward);
+          const to = endpoint(forward ? segments.at(-1) : segments[0], forward);
+          if (requireClosure && (!wallPointsMatch(from, drawing.anchor) || !wallPointsMatch(to, drawing.chainStart))) {
+            throw new Error("Marcá una esquina alineada con el primer punto para cerrar el trazado.");
+          }
+          (drawing.chainHistory ??= []).push({ anchor: drawing.chainStart ? drawing.anchor : from, chainStart: drawing.chainStart, partitions: state.partitions });
+          drawing.chainStart ??= from;
+          drawing.anchor = to;
           drawing.keyboard = drawing.anchor;
           drawing.cursor = null;
           drawing.draft = null;
@@ -1200,7 +1237,7 @@
     } catch (error) {
       drawing.draft = null;
       status("draw-measure", error.message, true);
-      if (commit) status("draw-status", "Marcá otro punto final.", true);
+      if (commit) status("draw-status", requireClosure ? error.message : "Marcá otro punto final.", true);
     }
     scene?.refreshMarks();
   }
@@ -1250,6 +1287,8 @@
     if (compactMedia.matches && drawing !== before) closeMobileBuild(canvas);
   });
   $("finish-plan").addEventListener("click", () => cancelWallDrawing(true));
+  $("undo-wall-drawing").addEventListener("click", undoWallSegment);
+  $("close-wall-drawing").addEventListener("click", closeWallDrawing);
   function markOpeningPoint(point, commit, hitRadius) {
     const { mode, walls, source } = drawing;
     drawing.keyboard = { x: point.x, z: point.z };
