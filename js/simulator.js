@@ -1080,7 +1080,7 @@
     canvas.parentElement.classList.toggle("is-drawing", active);
     $("camera-help").textContent = partitionMode(mode) ? "Vista en planta · el trazo se alinea a lo ancho o a lo largo" :
       mode ? "Puertas en naranja · ventanas en celeste · Esc termina" : "Arrastrá para girar · rueda o pellizco para acercar";
-    canvas.setAttribute("aria-label", partitionMode(mode) ? "Plano del módulo. Marcá el inicio y el final. También podés usar las flechas y Enter." :
+    canvas.setAttribute("aria-label", partitionMode(mode) ? "Plano de dibujo con norte arriba. Marcá el inicio y el final. También podés usar las flechas y Enter." :
       mode ? "Plano del módulo. Marcá una pared o abertura. También podés usar las flechas y Enter." :
         "Modelo tridimensional. Usá las flechas para girar y más o menos para acercar o alejar.");
     renderLayers(editingReady());
@@ -1123,7 +1123,7 @@
     const slot = original?.slot ?? drawing.slot;
     let point;
     try {
-      point = model.planPoint(state, worldPoint);
+      point = model.planPoint(state, worldPoint, drawingModules());
       if (original) model.drawingPoint(slot, point, state);
     } catch (error) {
       if (commit) status("draw-status", error.message, true);
@@ -1187,6 +1187,7 @@
 
   function drawingModules() {
     if (drawing.mode === "select") return state.modules;
+    if (partitionMode(drawing.mode) && !drawing.partitionId && !drawing.copy) return model.wallDrawingModules(state);
     return ["object", "addObject"].includes(drawing.mode) ? [cellOf(drawing.slot)] : model.planModules(state);
   }
 
@@ -2014,6 +2015,7 @@
       window: color(0x97d5e1, { opacity: .54, transparent: true, depthWrite: false }),
       ceramic: color(0xe2ded1), dark: color(0x363a36), car: color(0x487d8d), black: color(0x202322),
       highlight: new T.LineBasicMaterial({ color: 0xffa36a }),
+      selectedModule: new T.MeshBasicMaterial({ color: 0xffa36a, depthTest: false, depthWrite: false, transparent: true, opacity: .9 }),
       slot: new T.LineDashedMaterial({ color: 0xb6b3a5, dashSize: .25, gapSize: .17 }),
       invalid: new T.LineBasicMaterial({ color: 0xff806c }),
       planGrid: new T.LineBasicMaterial({ color: 0x7e8174, transparent: true, opacity: .52 }),
@@ -2080,6 +2082,38 @@
       line.computeLineDistances();
       line.renderOrder = 1;
       marks.add(line);
+    }
+
+    function markSelectedModule() {
+      const module = cellOf();
+      const { x, z, right, far } = model.bounds(module);
+      const corners = [[x, z], [right, z], [right, far], [x, far]];
+      const segment = (a, b) => {
+        const start = new T.Vector3(...a);
+        const end = new T.Vector3(...b);
+        const delta = end.clone().sub(start);
+        const edge = mesh(new T.CylinderGeometry(.018, .018, delta.length(), 6), surfaces.selectedModule, marks);
+        edge.position.copy(start).add(end).multiplyScalar(.5);
+        edge.quaternion.setFromUnitVectors(up, delta.normalize());
+        edge.renderOrder = 10;
+      };
+      for (let i = 0; i < corners.length; i++) {
+        const [ax, az] = corners[i];
+        const [bx, bz] = corners[(i + 1) % corners.length];
+        segment([ax, .045, az], [bx, .045, bz]);
+        if (model.structural(module.type)) {
+          segment([ax, .045, az], [ax, eave, az]);
+          segment([ax, eave, az], [bx, eave, bz]);
+        }
+      }
+      if (model.structural(module.type) && model.covered(module.type)) {
+        const center = (x + right) / 2;
+        for (const zz of [z, far]) {
+          segment([x, eave, zz], [center, ridge, zz]);
+          segment([center, ridge, zz], [right, eave, zz]);
+        }
+        segment([center, ridge, z], [center, ridge, far]);
+      }
     }
 
     function addSupports(supports) {
@@ -2447,9 +2481,7 @@
           marks.add(highlight);
         }
       }
-      const selected = model.selectedSpace(state);
-      if (model.grid) for (const module of selected?.members ?? [origin]) outline(module, surfaces.highlight);
-      else outline(cellOf(selected?.first ?? 0), surfaces.highlight, selected?.count);
+      if (editingReady() && !walker) markSelectedModule();
       for (const slot of foreignProject || !editingReady() ? [] : model.openSlots(state)) {
         const module = model.placement(slot);
         outline(module, slot === pendingSlot ? surfaces.highlight : surfaces.slot);

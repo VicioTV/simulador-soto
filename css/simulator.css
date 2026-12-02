@@ -241,6 +241,30 @@
   overflow: auto;
 }
 .sim-view.is-drawing canvas { grid-area: plan; position: relative; cursor: crosshair; }
+.sim-plan-compass { display: none; }
+.sim-view.is-drawing .sim-plan-compass {
+  grid-area: plan;
+  place-self: start end;
+  display: grid;
+  grid-template-areas: ". north ." "west . east" ". south .";
+  grid-template-columns: repeat(3, .85rem);
+  line-height: .85rem;
+  margin: .45rem;
+  padding: .25rem;
+  z-index: 1;
+  text-align: center;
+  pointer-events: none;
+  background: #171b19ed;
+  border: 1px solid var(--line);
+  border-radius: .35rem;
+  color: var(--muted);
+  font-size: .75rem;
+  font-weight: 600;
+}
+.sim-plan-compass span:nth-child(1) { grid-area: north; color: var(--accent); }
+.sim-plan-compass span:nth-child(2) { grid-area: west; }
+.sim-plan-compass span:nth-child(3) { grid-area: east; }
+.sim-plan-compass span:nth-child(4) { grid-area: south; }
 .sim-view.is-drawing .sim-viewport-info,
 .sim-view.is-drawing .sim-viewport-tools {
   position: static;

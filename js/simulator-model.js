@@ -362,6 +362,17 @@
     return space?.members ?? data.modules.filter(module => space && module.slot >= space.first && module.slot <= space.last);
   }
 
+  function wallDrawingModules(data) {
+    if (!grid) return data.modules;
+    const selected = data.modules.find(module => module.slot === data.selected);
+    if (!selected) return [];
+    const connected = new Set([selected]);
+    for (const module of connected) {
+      for (const candidate of data.modules) if (neighbors(module, candidate)) connected.add(candidate);
+    }
+    return data.modules.filter(module => connected.has(module));
+  }
+
   function containsPlanPoint(module, point) {
     const { x, z, right, far } = bounds(module);
     return point.x >= x - tolerance && point.x <= right + tolerance &&
@@ -379,9 +390,9 @@
     return shared && wallAtPoint(shared, point, wall / 2) ? current : next;
   }
 
-  function planPoint(data, point) {
-    if (![point?.x, point?.z].every(Number.isFinite) || !planModules(data).some(module => containsPlanPoint(module, point))) {
-      throw new Error("Marcá un punto dentro del ambiente unido.");
+  function planPoint(data, point, modules = planModules(data)) {
+    if (![point?.x, point?.z].every(Number.isFinite) || !modules.some(module => containsPlanPoint(module, point))) {
+      throw new Error("Marcá un punto dentro del piso del plano.");
     }
     return { x: point.x, z: point.z };
   }
@@ -667,9 +678,9 @@
   }
 
   function drawPartition(data, start, end, material) {
-    planPoint(data, start);
-    planPoint(data, end);
-    const modules = planModules(data);
+    const modules = wallDrawingModules(data);
+    planPoint(data, start, modules);
+    planPoint(data, end, modules);
     if (modules.length === 1) {
       const local = partitionBetween(drawingPoint(data.selected, start, data), drawingPoint(data.selected, end, data));
       const result = changePartition(data, "", { ...local, material });
@@ -689,7 +700,7 @@
       cell[axis] < high - tolerance && cell[axis] + size > low + tolerance).sort((a, b) => a.cell[axis] - b.cell[axis]);
     if (!crossed.length || crossed[0].cell[axis] > low + tolerance || crossed.at(-1).cell[axis] + size < high - tolerance ||
         crossed.some(({ cell }, index) => index > 0 && cell[axis] !== crossed[index - 1].cell[axis] + size)) {
-      throw new Error("El trazo no puede cruzar huecos ni módulos que no estén unidos.");
+      throw new Error("El trazo no puede cruzar huecos entre módulos.");
     }
     const rounded = value => Number(value.toFixed(3));
     const first = Math.max(crossed[0].cell[axis] + wall, Math.round(low * 10) / 10);
@@ -1258,7 +1269,7 @@
     bounds, boundsOf, placement, placementLabel, pointCell, frameBounds, advance, previous, openSlots, add, removeModule, select, retype, refinish,
     covered, structural, enclosed, partitionable, frames, spaces, selectedSpace, joinOptions,
     join, separate, totals, layout, wallsFor, wallRange, openEdges, openingsFor, changeOpening, moveObject, setView,
-    partitionsFor, partitionKey, changePartition, setPartitionMaterial, drawingPoint, partitionBetween, planModules, planModuleAt, planPoint, drawPartition,
+    partitionsFor, partitionKey, changePartition, setPartitionMaterial, drawingPoint, partitionBetween, planModules, wallDrawingModules, planModuleAt, planPoint, drawPartition,
     openingPlan, openingPreset, openingTarget, openingAtPoint, planSelection, moveOpening, wallAtPoint, deleteWall,
     piecesFor, doorSpans, pickPiece, catalog, addObject, deleteObject, duplicateObject, duplicateOpening, duplicatePartition,
     supports, obstacles, blocked, walkStep, label,
@@ -1298,7 +1309,7 @@
 
   const model = { ...legacy, initial, validate, load, save, legacy, grid, forProject };
   for (const method of ["advance", "previous", "openSlots", "add", "removeModule", "select", "retype", "refinish", "selectedSpace",
-    "joinOptions", "join", "separate", "openingsFor", "changeOpening", "moveObject", "setView", "changePartition", "setPartitionMaterial", "planModules", "planModuleAt", "planPoint", "drawPartition",
+    "joinOptions", "join", "separate", "openingsFor", "changeOpening", "moveObject", "setView", "changePartition", "setPartitionMaterial", "planModules", "wallDrawingModules", "planModuleAt", "planPoint", "drawPartition",
     "openingPlan", "moveOpening", "deleteWall", "piecesFor", "doorSpans", "addObject", "deleteObject", "duplicateObject", "duplicateOpening", "duplicatePartition"]) {
     model[method] = (data, ...args) => forProject(data)[method](data, ...args);
   }

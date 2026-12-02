@@ -6,16 +6,16 @@
   <meta name="color-scheme" content="dark">
   <title>Soto</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="css/site.css?v=ae1a83cadc8b">
-  <link rel="stylesheet" href="css/simulator.css?v=ae1a83cadc8b">
-  <script src="assets/vendor/three-0.160.0.min.js?v=ae1a83cadc8b" defer></script>
-  <script src="js/simulator-model.js?v=ae1a83cadc8b" defer></script>
-  <script src="js/simulator-projects.js?v=ae1a83cadc8b" defer></script>
-  <script src="js/reset-epoch.js?v=ae1a83cadc8b" defer></script>
-  <script src="js/cloud-projects.js?v=ae1a83cadc8b" defer></script>
-  <script src="js/walk-input.js?v=ae1a83cadc8b" defer></script>
+  <link rel="stylesheet" href="css/site.css?v=1d92a228631b">
+  <link rel="stylesheet" href="css/simulator.css?v=1d92a228631b">
+  <script src="assets/vendor/three-0.160.0.min.js?v=1d92a228631b" defer></script>
+  <script src="js/simulator-model.js?v=1d92a228631b" defer></script>
+  <script src="js/simulator-projects.js?v=1d92a228631b" defer></script>
+  <script src="js/reset-epoch.js?v=1d92a228631b" defer></script>
+  <script src="js/cloud-projects.js?v=1d92a228631b" defer></script>
+  <script src="js/walk-input.js?v=1d92a228631b" defer></script>
   <script>window.SotoCloudApiOrigin="https://simulador-soto.rodriguez26lucas.chatgpt.site";</script>
-  <script src="js/simulator.js?v=ae1a83cadc8b" defer></script>
+  <script src="js/simulator.js?v=1d92a228631b" defer></script>
 </head>
 <body class="simulator">
   <header class="sim-header">
@@ -152,6 +152,9 @@
     </aside>
     <section class="sim-view" aria-label="Vista 3D del M01">
       <canvas id="scene" tabindex="0" aria-label="Modelo tridimensional. Usá las flechas para girar y más o menos para acercar o alejar." aria-describedby="camera-help"></canvas>
+      <div class="sim-plan-compass" role="img" aria-label="Norte arriba, sur abajo, este a la derecha y oeste a la izquierda">
+        <span aria-hidden="true">N</span><span aria-hidden="true">O</span><span aria-hidden="true">E</span><span aria-hidden="true">S</span>
+      </div>
       <section id="tutorial" class="sim-tutorial" aria-labelledby="step-title" hidden>
         <div aria-live="polite">
           <h2 id="step-title" tabindex="-1"></h2>
