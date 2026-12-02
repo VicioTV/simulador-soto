@@ -1071,11 +1071,8 @@
     const mode = drawing?.mode;
     const newWall = partitionMode(mode) && !drawing.partitionId && !drawing.copy;
     for (const [action, button] of Object.entries(planButtons)) $(button).setAttribute("aria-pressed", String(mode === action && (!partitionMode(action) || newWall)));
-    $("draw-wall").textContent = newWall && mode === "wall" ? "Cancelar dibujo" : "Dibujar pared";
-    $("draw-mesh").textContent = newWall && mode === "mesh" ? "Cancelar alambrado" : "Dibujar alambrado";
-    $("finish-plan").hidden = !active || (newWall && !compactMedia.matches);
+    $("finish-plan").hidden = !active;
     $("mobile-edit-module").hidden = !compactMedia.matches || mode !== "select";
-    $("finish-plan").textContent = newWall ? "Cancelar" : "Terminar";
     $("object-catalog").hidden = !compactMedia.matches && (mode !== "addObject" || Boolean(drawing.copy));
     canvas.parentElement.classList.toggle("is-drawing", active);
     $("camera-help").textContent = partitionMode(mode) ? "Vista en planta · el trazo se alinea a lo ancho o a lo largo" :
@@ -1096,7 +1093,7 @@
     drawing = null;
     if (buildCategory === "manage") closeMobileBuild();
     status("draw-measure");
-    status("draw-status", focus ? (partitionMode(mode) ? "Dibujo cancelado." : "Edición en planta terminada.") : "");
+    status("draw-status", focus ? (partitionMode(mode) ? "Dibujo terminado." : "Edición en planta terminada.") : "");
     drawingUi(false);
     if (focus) planButtonFor(mode).focus({ preventScroll: true });
   }
@@ -1164,11 +1161,13 @@
           finishSelectionChange(next.data, duplicated.material === "mesh" ? "Alambrado duplicado." : "Tabique duplicado.");
         } else if (drawing.partitionId) finishSelectionChange(next.data, `${partitionName(next.id)} movido.`);
         else {
-          cancelWallDrawing();
-          update(next.data);
+          drawing.anchor = null;
+          drawing.cursor = null;
+          drawing.draft = null;
+          status("draw-measure");
           const label = segments.length > 1 ? (mode === "mesh" ? "Alambrado creado" : "Tabique creado") : `${partitionName(next.id)} creado`;
-          status("draw-status", `${label} · ${number(length, 2)} m`);
-          planButtonFor(mode).focus({ preventScroll: true });
+          status("draw-status", "Marcá el inicio del próximo tramo.");
+          update(next.data, `${label} · ${number(length, 2)} m`, true);
         }
         return;
       }
