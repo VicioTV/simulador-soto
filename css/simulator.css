@@ -106,6 +106,15 @@
 .sim-primary:not(:disabled):hover { background: #ffbb91; border-color: #ffbb91; }
 .sim-panel label[for] { display: block; margin: .75rem 0 .3rem; font-size: .9rem; }
 .sim-panel select { width: 100%; }
+#module-type {
+  background-color: var(--accent);
+  color: #21170f;
+  border-color: var(--accent);
+  font-weight: 650;
+}
+#module-type:not(:disabled):hover { background-color: #ffbb91; border-color: #ffbb91; }
+#module-type:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+#module-type option { background-color: var(--side); color: var(--text); }
 #type-description { margin-top: .65rem; min-height: 2.8em; font-size: .875rem; }
 .sim-panel .sim-measures { margin-top: .55rem; color: var(--accent); font-size: .85rem; font-variant-numeric: tabular-nums; }
 .sim-space-group { margin-top: 1rem; padding-top: .15rem; border-top: 1px solid var(--line); }
